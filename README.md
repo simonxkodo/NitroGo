@@ -140,3 +140,8 @@ Tipi: 0 successo, 1 errore (testo UTF-8), 2 JSON, 3 dati binari.
 
 **Attenzione:** NitroShare legge i numeri con `toString()`, quindi porta, dimensioni e
 date vanno inviate come stringhe JSON (`"40818"`, non `40818`).
+
+## Licenza
+
+MIT, vedi [LICENSE](LICENSE). NitroGo è un progetto indipendente, non affiliato a NitroShare:
+ne implementa il protocollo per essere compatibile, senza riusarne il codice.
