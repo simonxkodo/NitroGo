@@ -1,6 +1,12 @@
-# NitroGo
+<p align="center">
+  <img src="build/appicon.png" alt="NitroGo icon" width="128" height="128">
+</p>
 
-**English** · [Italiano](README.it.md)
+<h1 align="center">NitroGo</h1>
+
+<p align="center">
+  <b>English</b> · <a href="README.it.md">Italiano</a>
+</p>
 
 An app for sending files between computers on the same network, **compatible with
 NitroShare 0.3.x**. It finds NitroShare devices (and other NitroGo devices) on the local
