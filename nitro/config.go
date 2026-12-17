@@ -17,6 +17,7 @@ type Config struct {
 	AutoAccept  bool     `json:"auto_accept,omitempty"`
 	ManualPeers []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
 	Language    string   `json:"language,omitempty"`     // "" = system language
+	Autostart   *bool    `json:"autostart,omitempty"`    // nil until first run of the app
 }
 
 var configMu sync.Mutex

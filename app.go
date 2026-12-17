@@ -84,6 +84,7 @@ type InfoView struct {
 	OS          string   `json:"os"`
 	DownloadDir string   `json:"downloadDir"`
 	AutoAccept  bool     `json:"autoAccept"`
+	Autostart   bool     `json:"autostart"`
 	Port        int      `json:"port"`
 	Addresses   []string `json:"addresses"`
 	Version     string   `json:"version"`
@@ -206,7 +207,8 @@ func (a *App) Info() InfoView {
 		Lang: a.lang, Language: a.cfg.Language, System: resolveLanguage(""),
 		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
 		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
-		Port: a.port, Addresses: nitro.LocalIPv4s(), Version: version,
+		Autostart: a.cfg.Autostart != nil && *a.cfg.Autostart,
+		Port:      a.port, Addresses: nitro.LocalIPv4s(), Version: version,
 		Warnings: warnings,
 	}
 }
@@ -415,6 +417,35 @@ func (a *App) SetLanguage(lang string) error {
 		refresh()
 	}
 	return err
+}
+
+// initAutostart turns on start at login the first time the app runs, and
+// refreshes the registration on every start (the app may have been moved).
+func (a *App) initAutostart() {
+	a.mu.Lock()
+	if a.cfg.Autostart == nil {
+		on := true
+		a.cfg.Autostart = &on
+		_ = nitro.SaveConfig(a.cfg)
+	}
+	on := *a.cfg.Autostart
+	a.mu.Unlock()
+	if on {
+		if err := setAutostart(a.app, true); err != nil {
+			a.warn("warn.autostart", err.Error())
+		}
+	}
+}
+
+// SetAutostart turns start at login on or off.
+func (a *App) SetAutostart(on bool) error {
+	if err := setAutostart(a.app, on); err != nil {
+		return errors.New(a.t("warn.autostart", err.Error()))
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.Autostart = &on
+	return nitro.SaveConfig(a.cfg)
 }
 
 func (a *App) SetAutoAccept(on bool) error {

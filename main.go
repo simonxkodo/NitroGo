@@ -7,6 +7,7 @@ import (
 	"embed"
 	"log"
 	"runtime"
+	"slices"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -44,8 +45,12 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               "io.github.simonxkodo.nitrogo",
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { svc.showWindow() },
+			UniqueID: "io.github.simonxkodo.nitrogo",
+			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
+				if !slices.Contains(d.Args, hiddenFlag) {
+					svc.showWindow()
+				}
+			},
 		},
 		OnShutdown: stop,
 	})
@@ -60,6 +65,7 @@ func main() {
 		MinHeight:        480,
 		URL:              "/",
 		EnableFileDrop:   true,
+		Hidden:           startedHidden(), // started at login: menu bar only
 		BackgroundColour: application.NewRGB(246, 247, 249),
 	})
 	svc.win = win
@@ -115,6 +121,7 @@ func main() {
 	tray.OnClick(svc.showWindow)
 
 	svc.start(ctx)
+	svc.initAutostart()
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

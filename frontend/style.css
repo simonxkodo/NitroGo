@@ -136,6 +136,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .path { flex: 1; font-size: 12px; background: var(--bg); padding: 5px 8px; border-radius: 6px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.check + .check { margin-top: 8px; }
 .about { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
 
 .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff;

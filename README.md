@@ -50,6 +50,9 @@ When the firewall asks, allow access at least on **private** networks.
   acceptance in the settings.
 - If you close the window, NitroGo keeps running in the menu bar (Mac) or the notification
   area (Windows) and keeps receiving. Quit from the icon's menu.
+- NitroGo **opens at login**, in the menu bar / notification area only, so it is always
+  ready to receive. You can turn this off in the settings. On macOS it is listed in
+  System Settings → General → Login Items, under "Allow in the Background".
 - If NitroShare is open on the same computer, NitroGo receives on another port and
   announces it to the other devices, so both work.
 - The interface is in **English, Italian, Spanish and Portuguese**, following the system

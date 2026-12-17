@@ -269,6 +269,7 @@ $("settings-btn").onclick = async () => {
   $("set-name").value = info.name;
   $("set-dir").textContent = info.downloadDir;
   $("set-auto").checked = info.autoAccept;
+  $("set-autostart").checked = info.autostart;
   fillLanguages();
   $("about").textContent = t("settings.about", { version: info.version, id: info.uuid });
   $("settings-modal").classList.remove("hidden");
@@ -283,6 +284,7 @@ $("set-save").onclick = async () => {
   const ok = await attempt(async () => {
     await go.SetName($("set-name").value);
     await go.SetAutoAccept($("set-auto").checked);
+    if ($("set-autostart").checked !== info.autostart) await go.SetAutostart($("set-autostart").checked);
     if ($("set-lang").value !== (info.language || "")) await go.SetLanguage($("set-lang").value);
     return true;
   });

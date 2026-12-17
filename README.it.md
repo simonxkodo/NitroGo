@@ -47,6 +47,9 @@ SmartScreen può mostrare "Windows ha protetto il PC": scegli **Ulteriori inform
   tutto automaticamente.
 - Se chiudi la finestra, NitroGo resta attivo nella barra dei menu (Mac) o nell'area di
   notifica (Windows) e continua a ricevere. Per uscire usa il menu dell'icona.
+- NitroGo **si apre all'accesso**, solo nella barra dei menu o nell'area di notifica, così
+  è sempre pronto a ricevere. Si può disattivare dalle impostazioni. Su macOS compare in
+  Impostazioni di Sistema → Generali → Elementi login, sotto "Consenti in background".
 - Se NitroShare è aperto sullo stesso computer, NitroGo riceve su un'altra porta e lo
   annuncia agli altri dispositivi, quindi funzionano tutti e due.
 - L'interfaccia è in **inglese, italiano, spagnolo e portoghese**, scelta in base alla lingua

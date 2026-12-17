@@ -23,6 +23,7 @@ var messages = map[string]map[string]string{
 		"tray.open":          "Open NitroGo",
 		"tray.openDir":       "Open the received files folder",
 		"tray.quit":          "Quit NitroGo",
+		"warn.autostart":     "Cannot set up start at login: %s",
 	},
 	"it": {
 		"warn.cannotReceive": "Impossibile ricevere file: %s",
@@ -42,6 +43,7 @@ var messages = map[string]map[string]string{
 		"tray.open":          "Apri NitroGo",
 		"tray.openDir":       "Apri la cartella dei file ricevuti",
 		"tray.quit":          "Esci da NitroGo",
+		"warn.autostart":     "Impossibile impostare l'avvio automatico: %s",
 	},
 	"es": {
 		"warn.cannotReceive": "No se pueden recibir archivos: %s",
@@ -61,6 +63,7 @@ var messages = map[string]map[string]string{
 		"tray.open":          "Abrir NitroGo",
 		"tray.openDir":       "Abrir la carpeta de archivos recibidos",
 		"tray.quit":          "Salir de NitroGo",
+		"warn.autostart":     "No se puede configurar el inicio automático: %s",
 	},
 	"pt": {
 		"warn.cannotReceive": "Não é possível receber arquivos: %s",
@@ -80,6 +83,7 @@ var messages = map[string]map[string]string{
 		"tray.open":          "Abrir o NitroGo",
 		"tray.openDir":       "Abrir a pasta de arquivos recebidos",
 		"tray.quit":          "Sair do NitroGo",
+		"warn.autostart":     "Não é possível configurar a inicialização automática: %s",
 	},
 }
 
