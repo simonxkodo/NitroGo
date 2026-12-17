@@ -112,7 +112,10 @@ jobs:
   macos:
     needs: [test, version]
     if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+    # Intel runner: GitHub's Apple Silicon runners are often short of
+    # capacity (jobs cancelled after 15 minutes in the queue). The app is
+    # still universal: clang builds the arm64 half as well.
+    runs-on: macos-26-intel
     env:
       VERSION: ${{ needs.version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "12.0"
