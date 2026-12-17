@@ -25,17 +25,23 @@ var trayIcon []byte
 var trayTemplateIcon []byte
 
 func main() {
+	logger := openLog()
+	defer recoverFatal()
+
 	svc, err := NewApp()
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 
 	app := application.New(application.Options{
-		Name:        "NitroGo",
-		Description: "Send files between computers, compatible with NitroShare",
-		Services:    []application.Service{application.NewService(svc)},
+		Name:         "NitroGo",
+		Description:  "Send files between computers, compatible with NitroShare",
+		Logger:       logger,
+		ErrorHandler: wailsErrorHandler,
+		PanicHandler: wailsPanicHandler,
+		Services:     []application.Service{application.NewService(svc)},
 		Assets: application.AssetOptions{
 			Handler: application.BundledAssetFileServer(assets),
 		},
@@ -47,6 +53,7 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "io.github.simonxkodo.nitrogo",
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
+				log.Printf("second instance launched, args=%q", d.Args)
 				if !slices.Contains(d.Args, hiddenFlag) {
 					svc.showWindow()
 				}
@@ -123,7 +130,9 @@ func main() {
 	svc.start(ctx)
 	svc.initAutostart()
 
+	log.Printf("running: lang=%s hidden=%v", svc.lang, startedHidden())
 	if err := app.Run(); err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
+	log.Printf("exiting normally")
 }

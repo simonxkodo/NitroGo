@@ -327,3 +327,21 @@ func TestConfigRoundTrip(t *testing.T) {
 		t.Fatalf("reloaded %+v %v", c2, err)
 	}
 }
+
+func TestDamagedConfigIsReplaced(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	path, _ := ConfigPath()
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(`{"uuid": broken`), 0o644)
+	c, err := LoadConfig()
+	if err != nil || c.UUID == "" || c.Name == "" {
+		t.Fatalf("got %+v, %v", c, err)
+	}
+	if _, err := os.Stat(path + ".damaged"); err != nil {
+		t.Fatal("the damaged file was not kept")
+	}
+	if c2, err := LoadConfig(); err != nil || c2.UUID != c.UUID {
+		t.Fatalf("new settings not saved: %+v, %v", c2, err)
+	}
+}

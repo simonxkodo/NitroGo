@@ -46,12 +46,16 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return c, err
 	}
+	changed := false
 	if data, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(data, &c); err != nil {
-			return c, fmt.Errorf("%s: %w", path, err)
+			// A damaged settings file must not stop the app: keep a copy
+			// for inspection and start again from the defaults.
+			_ = os.Rename(path, path+".damaged")
+			c = Config{}
+			changed = true
 		}
 	}
-	changed := false
 	if c.UUID == "" {
 		c.UUID = newUUID()
 		changed = true

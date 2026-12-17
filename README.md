@@ -24,7 +24,7 @@ Get the latest version from the **[Releases](../../releases/latest)** page:
 | System | File |
 |---|---|
 | macOS (Apple Silicon and Intel) | `NitroGo-<version>-macos-universal.zip` |
-| Windows | `NitroGo-<version>-windows-amd64.zip` (`arm64` only for PCs with an ARM processor) |
+| Windows | `NitroGo-<version>-windows-amd64-setup.exe` (`arm64` only for PCs with an ARM processor) |
 | Command line | `nitrogo-<version>-<os>-<arch>` |
 
 Builds of the latest `main` are under *Actions* → latest *Build* run → *Artifacts*.
@@ -42,10 +42,29 @@ Test builds taken from the *Actions* tab of a fork, without the signing secrets,
 notarized. macOS blocks them on first launch: choose **Done**, then System Settings →
 Privacy & Security → **Open Anyway**.
 
-### First launch on Windows
+### Installing on Windows
+
+Run `NitroGo-<version>-windows-amd64-setup.exe`. It installs NitroGo for your user only,
+without administrator rights, in `%LOCALAPPDATA%\Programs\NitroGo`, and adds it to the
+Start menu and to Settings → Apps (to uninstall it). Installing a newer version updates it
+in place, keeping your settings.
 
 SmartScreen may show "Windows protected your PC": choose **More info** → **Run anyway**.
 When the firewall asks, allow access at least on **private** networks.
+
+There is also a portable version (`…-portable.zip`), with nothing to install. If you use it
+with start at login, keep the `.exe` where it is: if you move it, open it once from its new
+location.
+
+### If something goes wrong
+
+NitroGo writes a log file, and shows a message if it cannot start:
+
+- macOS: `~/Library/Application Support/nitrogo/nitrogo.log`
+- Windows: `%AppData%\nitrogo\nitrogo.log`
+- Linux: `~/.config/nitrogo/nitrogo.log`
+
+Please attach it when reporting a problem.
 
 ## The app
 

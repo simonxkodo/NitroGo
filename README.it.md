@@ -22,6 +22,8 @@ Ci sono due versioni, che condividono le stesse impostazioni:
 Gli eseguibili vengono prodotti dalle GitHub Actions:
 
 - **Versioni pubblicate:** pagina *Releases* del repository, create da un tag `vX.Y.Z`.
+- **Windows:** usa `NitroGo-<versione>-windows-amd64-setup.exe` (`arm64` solo per PC con
+  processore ARM).
 - **Ultima build di `main`:** scheda *Actions* → ultima esecuzione di *Build* → *Artifacts*
   (`macos`, `windows`, `cli`).
 
@@ -38,11 +40,30 @@ Le build di prova prese dalla scheda *Actions* di un fork, senza i secrets di fi
 sono notarizzate. Al primo avvio macOS le blocca: scegli **Fine**, poi Impostazioni di
 Sistema → Privacy e sicurezza → **Apri comunque**.
 
-### Primo avvio su Windows
+### Installazione su Windows
+
+Avvia `NitroGo-<versione>-windows-amd64-setup.exe`. Installa NitroGo solo per il tuo utente,
+senza permessi di amministratore, in `%LOCALAPPDATA%\Programs\NitroGo`, e lo aggiunge al menu
+Start e a Impostazioni → App (da cui si disinstalla). Installare una versione più recente
+la aggiorna mantenendo le impostazioni.
 
 SmartScreen può mostrare "Windows ha protetto il PC": scegli **Ulteriori informazioni** →
 **Esegui comunque**. Quando il firewall lo chiede, consenti l'accesso almeno alle reti
 **private**.
+
+C'è anche una versione portatile (`…-portable.zip`), senza installazione. Se la usi con
+l'avvio automatico, lascia l'`.exe` dove si trova: se lo sposti, aprilo una volta dalla
+nuova posizione.
+
+### Se qualcosa non va
+
+NitroGo scrive un file di log e, se non riesce ad avviarsi, mostra un messaggio:
+
+- macOS: `~/Library/Application Support/nitrogo/nitrogo.log`
+- Windows: `%AppData%\nitrogo\nitrogo.log`
+- Linux: `~/.config/nitrogo/nitrogo.log`
+
+Allegalo quando segnali un problema.
 
 ## L'app
 
