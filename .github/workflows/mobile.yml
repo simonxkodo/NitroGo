@@ -71,7 +71,9 @@ jobs:
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" | grep -v "^\[" || true
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
       - name: Install the Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@$WAILS_VERSION
+        # Without cgo: with it, the CLI itself would need the GTK and WebKit
+        # development packages just to compile on Linux.
+        run: CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@$WAILS_VERSION
 
       # Android only installs an update signed with the same key as the app
       # it replaces. With these repository secrets every build is signed with

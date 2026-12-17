@@ -1,4 +1,4 @@
-import { Call, Events } from "/wails/runtime.js";
+import { Call, Events, Android } from "/wails/runtime.js";
 import { t, setLang, translatePage, LANGUAGES, LANGUAGE_NAMES } from "./i18n.js";
 
 // Go methods of the App service.
@@ -334,6 +334,15 @@ Events.On("send-request", (ev) => { if (ev.data?.length) setPending(ev.data); })
 await attempt(() => go.SetSystemLanguage(navigator.language || ""));
 for (const tr of (await go.Transfers()) || []) transfers.set(tr.id, tr);
 await loadInfo();
+// Android gives apps no device name ("Android" is our fallback): on first
+// run use the model instead, e.g. "Pixel 8". The user can rename it later.
+if (info.platform === "android" && info.name === "Android") {
+  try {
+    const d = await Android.Device.Info();
+    const model = String(d?.model || "").trim();
+    if (model) { await go.SetName(model); await loadInfo(); }
+  } catch { /* keep the fallback name */ }
+}
 for (const tr of transfers.values()) if (tr.state === "waiting") { showOffer(tr); break; }
 await refreshPeers();
 const queued = await go.PendingSend();
