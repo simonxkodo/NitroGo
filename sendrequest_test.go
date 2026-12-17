@@ -49,3 +49,37 @@ func TestQueueSendMerges(t *testing.T) {
 		t.Fatalf("after PendingSend: got %q", got)
 	}
 }
+
+// Picked files are deleted after sending on phones; nothing outside the
+// temporary folders may ever be deleted.
+func TestDiscardPickedFiles(t *testing.T) {
+	root := t.TempDir()
+	// A real user file, in a folder that is not temporary.
+	docs := filepath.Join(root, "Documents")
+	os.MkdirAll(docs, 0o755)
+	keep := filepath.Join(docs, "tesi.pdf")
+	os.WriteFile(keep, []byte("x"), 0o644)
+	// An Android picker copy.
+	pick := filepath.Join(root, "cache", "wails-picker", "123", "foto.jpg")
+	os.MkdirAll(filepath.Dir(pick), 0o755)
+	os.WriteFile(pick, []byte("x"), 0o644)
+
+	if isTemporaryPath("/storage/emulated/0/Download/NitroGo/tesi.pdf") || isTemporaryPath("/Users/me/Documents/tesi.pdf") {
+		t.Fatal("user folders must not count as temporary")
+	}
+	// t.TempDir() itself lives under /tmp: check the rule on plain strings.
+	if !isTemporaryPath("/data/user/0/com.kodobeat.nitrogo/cache/wails-picker/123/foto.jpg") ||
+		!isTemporaryPath("/private/var/mobile/Containers/Data/Application/X/tmp/com.kodobeat.nitrogo-Inbox/foto.jpg") {
+		t.Fatal("picker copies must count as temporary")
+	}
+	discardPickedFiles([]string{pick})
+	if _, err := os.Stat(pick); err == nil {
+		t.Fatal("picker copy not deleted")
+	}
+	if _, err := os.Stat(filepath.Dir(pick)); err == nil {
+		t.Fatal("picker folder not deleted")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal("a user file was deleted")
+	}
+}

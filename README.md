@@ -88,6 +88,25 @@ Please attach it when reporting a problem.
 - The interface is in **English, Italian, Spanish and Portuguese**, following the system
   language. You can change it in the settings.
 
+## Phones (Android and iOS) — preview
+
+The same app runs on phones, built with Wails' mobile support: same code, same interface
+adapted to small screens.
+
+- **Android:** an APK is built by the *Mobile* workflow (Actions → Mobile → Run workflow →
+  artifact `android`) and attached to releases. Received files go to `Download/NitroGo`.
+- **iOS:** the app builds for the Simulator; a build for real iPhones (TestFlight) needs an
+  Apple Distribution certificate and a provisioning profile, not set up yet. Received files
+  appear in the Files app under *On My iPhone › NitroGo*.
+
+Current limits on phones:
+
+- the app sends and receives only while it is open in the foreground;
+- on iOS, finding devices automatically needs Apple's *multicast networking* entitlement
+  (to be requested from Apple); until then devices are added by IP address;
+- files to send are picked with the system file picker (on iOS this does not include the
+  Photos library yet); sharing to NitroGo from other apps is not there yet.
+
 ## Command line
 
 ```bash
@@ -121,9 +140,11 @@ exchange files with it TLS must be turned off in its settings.
 nitro/          NitroShare 0.3 protocol, device discovery, settings (with tests)
 cmd/nitrogo/    the command-line tool
 main.go, app.go the app (Wails v3): window, menu bar icon, drag and drop
+platform.go     what differs on phones (storage, received files, no tray)
 frontend/       the interface (HTML, CSS and JavaScript, no build step);
                 translated texts are in frontend/i18n.js and messages.go
-build/          icons and Info.plist for macOS
+build/          icons and Info.plist for macOS, installer for Windows,
+                Android and iOS projects (build/android, build/ios)
 .github/        builds for macOS and Windows, and release publishing
 ```
 
@@ -146,6 +167,17 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o NitroGo.exe .
 
 For a complete `.app`, with icon and Local Network permission, see the steps of the
 `macos` job in `.github/workflows/build.yml`.
+
+### Building the phone apps
+
+Install the Wails CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`), then:
+
+```bash
+wails3 task android:package     # needs the Android SDK, NDK r29 and a JDK → bin/NitroGo.apk
+wails3 task ios:package         # needs a Mac with Xcode → bin/NitroGo.app (Simulator)
+```
+
+The app identifier on both stores is `com.kodobeat.nitrogo`.
 
 ### macOS signing and notarization
 

@@ -294,6 +294,17 @@ func (a *App) RemoveManualPeer(addr string) error {
 // SendPaths starts sending files or folders to a device and returns the
 // transfer id.
 func (a *App) SendPaths(peerKey string, paths []string) (string, error) {
+	return a.send(peerKey, paths, false)
+}
+
+// send starts a transfer. With discard, the files are deleted once the
+// transfer ends: on phones the file picker hands over temporary copies.
+func (a *App) send(peerKey string, paths []string, discard bool) (string, error) {
+	cleanup := func() {
+		if discard {
+			discardPickedFiles(paths)
+		}
+	}
 	if len(paths) == 0 {
 		return "", errors.New(a.t("err.nothingToSend"))
 	}
@@ -305,13 +316,16 @@ func (a *App) SendPaths(peerKey string, paths []string) (string, error) {
 		}
 	}
 	if target == nil {
+		cleanup()
 		return "", errors.New(a.t("err.peerGone"))
 	}
 	if target.TLS {
+		cleanup()
 		return "", errors.New(a.t("err.peerTLS", target.Name))
 	}
 	items, total, err := nitro.CollectItems(paths)
 	if err != nil {
+		cleanup()
 		return "", err
 	}
 
@@ -329,6 +343,7 @@ func (a *App) SendPaths(peerKey string, paths []string) (string, error) {
 	go func() {
 		defer cancel()
 		err := nitro.Send(ctx, target.Addr, name, items, total, func(done int64) { a.progress(id, done) })
+		cleanup()
 		a.finish(id, nil, err)
 	}()
 	return id, nil
@@ -346,7 +361,7 @@ func (a *App) ChooseAndSend(peerKey string, folders bool) (string, error) {
 	if err != nil || len(paths) == 0 {
 		return "", nil // closed without choosing
 	}
-	return a.SendPaths(peerKey, paths)
+	return a.send(peerKey, paths, a.mobile)
 }
 
 func (a *App) Transfers() []TransferView {

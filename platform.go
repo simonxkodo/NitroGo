@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -14,6 +15,9 @@ import (
 // phones. Phones differ in a few ways handled here: no per-user settings
 // folder, fixed places where received files can go, no tray, no start at
 // login, no second windows.
+
+// androidAppID is the applicationId in build/android/app/build.gradle.
+const androidAppID = "com.kodobeat.nitrogo"
 
 func isMobile() bool { return runtime.GOOS == "android" || runtime.GOOS == "ios" }
 
@@ -49,6 +53,13 @@ func mobileDownloadDir() (dir, where string) {
 		if canWriteDir(shared) {
 			return shared, "Download/NitroGo"
 		}
+		// Android 10 and older: Download needs a permission the app does
+		// not ask for. The app's own folder in shared storage needs none
+		// and file managers can open it.
+		own := filepath.Join(root, "Android", "data", androidAppID, "files", "NitroGo")
+		if canWriteDir(own) {
+			return own, "Android/data/" + androidAppID + "/files/NitroGo"
+		}
 		private := filepath.Join(application.Mobile.StoragePath(), "Received")
 		return private, private
 	}
@@ -68,4 +79,31 @@ func canWriteDir(dir string) bool {
 	name := f.Name()
 	f.Close()
 	return os.Remove(name) == nil
+}
+
+// discardPickedFiles deletes the temporary copies made by a phone's file
+// picker (Android: <cache>/wails-picker/<n>/<name>; iOS: the app's tmp
+// Inbox). Only paths inside the system's temporary or cache folders are
+// touched, so a file the user owns can never be deleted by mistake.
+func discardPickedFiles(paths []string) {
+	for _, p := range paths {
+		if !isTemporaryPath(p) {
+			continue
+		}
+		_ = os.RemoveAll(p)
+		// Android puts each pick in its own numbered folder.
+		if dir := filepath.Dir(p); filepath.Base(filepath.Dir(dir)) == "wails-picker" {
+			_ = os.Remove(dir)
+		}
+	}
+}
+
+func isTemporaryPath(p string) bool {
+	p = filepath.ToSlash(filepath.Clean(p))
+	for _, marker := range []string{"/wails-picker/", "/tmp/", "/cache/", "/Caches/", "-Inbox/"} {
+		if strings.Contains(p, marker) {
+			return true
+		}
+	}
+	return false
 }
