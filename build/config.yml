@@ -1,0 +1,18 @@
+# Read by the Wails generators for the phone builds (`wails3 android
+# overlay:gen`, `wails3 ios overlay:gen`, `wails3 ios xcode:gen`).
+version: '3'
+
+info:
+  companyName: "Kodobeat S.r.l."
+  productName: "NitroGo"
+  productIdentifier: "com.kodobeat.nitrogo"
+  description: "Send files between devices on the same network"
+  copyright: "© 2026 Kodobeat S.r.l."
+  comments: "Compatible with NitroShare"
+  version: "0.2.0"
+
+ios:
+  bundleID: "com.kodobeat.nitrogo"
+  displayName: "NitroGo"
+  version: "0.2.0"
+  company: "Kodobeat S.r.l."

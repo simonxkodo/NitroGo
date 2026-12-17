@@ -56,6 +56,7 @@ let lang = null;
 
 async function loadInfo() {
   info = await go.Info();
+  document.body.classList.toggle("mobile", info.mobile);
   if (info.lang !== lang) {
     lang = info.lang;
     setLang(lang);
@@ -84,9 +85,10 @@ const OS_ICONS = {
   windows: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>',
   linux: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="m7 9 2.5 2L7 13M12 13h4M8 20h8"/></svg>',
   android: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M10.5 18.5h3"/></svg>',
+  ios: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 5h4"/></svg>',
   "": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>',
 };
-const OS_LABEL = { osx: "Mac", windows: "Windows", linux: "Linux", android: "Android" };
+const OS_LABEL = { osx: "Mac", windows: "Windows", linux: "Linux", android: "Android", ios: "iPhone" };
 
 let peers = [];
 let pendingFiles = null; // files dropped outside a device, waiting for a target
@@ -120,7 +122,8 @@ function renderPeers() {
           el("div", { class: "peer-addr", text: sub }))),
       el("div", { class: "peer-actions" },
         el("button", { class: "btn small", text: t("device.files"), onclick: (e) => { e.stopPropagation(); choose(p, false); } }),
-        el("button", { class: "btn small ghost", text: t("device.folder"), onclick: (e) => { e.stopPropagation(); choose(p, true); } }),
+        // Phones cannot pick a whole folder.
+        info.mobile ? null : el("button", { class: "btn small ghost", text: t("device.folder"), onclick: (e) => { e.stopPropagation(); choose(p, true); } }),
         el("span", { class: "spacer" }),
         p.tls ? el("span", { class: "badge", text: "TLS", title: t("device.tls") }) : null,
         !p.online ? el("span", { class: "badge", text: t("device.manual"), title: t("device.manualTitle") }) : null,
@@ -208,7 +211,7 @@ function renderTransfers() {
       actions.push(el("button", { class: "btn small", text: t("transfer.accept"), onclick: () => go.Respond(tr.id, true) }));
     }
     if (tr.state === "done" && tr.incoming && tr.files?.length) {
-      actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => attempt(() => go.ShowFile(tr.files[0])) }));
+      actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => showReceived(tr.files[0]) }));
     }
     const shown = (tr.files || []).slice(0, 3);
     return el("div", { class: "transfer" },
@@ -294,7 +297,14 @@ $("set-save").onclick = async () => {
   }
 };
 $("rename-btn").onclick = () => $("settings-btn").click();
-$("open-dir-btn").onclick = () => attempt(() => go.OpenDownloadDir());
+$("open-dir-btn").onclick = () => showReceived();
+
+// Opens the folder of received files. A phone has no file manager to open
+// (iOS opens the Files app; Android none): say where the files are.
+function showReceived(file) {
+  if (info.mobile) toast(t("mobile.savedIn", { where: info.savedIn }));
+  return attempt(() => (file ? go.ShowFile(file) : go.OpenDownloadDir()));
+}
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -320,6 +330,8 @@ Events.On("send-request", (ev) => { if (ev.data?.length) setPending(ev.data); })
 
 // ---------- start ----------
 
+// On phones the Go side cannot ask the system for its language: pass ours.
+await attempt(() => go.SetSystemLanguage(navigator.language || ""));
 for (const tr of (await go.Transfers()) || []) transfers.set(tr.id, tr);
 await loadInfo();
 for (const tr of transfers.values()) if (tr.state === "waiting") { showOffer(tr); break; }

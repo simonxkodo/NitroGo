@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,8 @@ type App struct {
 	port      int
 	warnings  []warning
 	onLang    func()    // refreshes texts outside the window (tray menu)
+	mobile    bool      // running on a phone (Android, iOS)
+	savedIn   string    // on phones: where received files go, for the user
 	pending   []string  // files to send, waiting for the user to pick a device
 	pendingAt time.Time // when files were last added to pending
 	transfers map[string]*transferState
@@ -78,6 +81,9 @@ type warning struct {
 }
 
 type InfoView struct {
+	Mobile      bool     `json:"mobile"`   // phone: no folders, tray, start at login
+	Platform    string   `json:"platform"` // windows, darwin, linux, android, ios
+	SavedIn     string   `json:"savedIn"`  // on phones: where received files go
 	Lang        string   `json:"lang"`     // language in use
 	Language    string   `json:"language"` // setting: "" = automatic
 	System      string   `json:"system"`   // language "automatic" resolves to
@@ -98,7 +104,12 @@ func NewApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{cfg: cfg, lang: resolveLanguage(cfg.Language), transfers: map[string]*transferState{}}, nil
+	a := &App{cfg: cfg, mobile: isMobile(), lang: resolveLanguage(cfg.Language), transfers: map[string]*transferState{}}
+	if a.mobile {
+		// Phones have fixed places for received files; it is not a setting.
+		a.cfg.DownloadDir, a.savedIn = mobileDownloadDir()
+	}
+	return a, nil
 }
 
 // t returns a text in the current UI language.
@@ -206,6 +217,7 @@ func (a *App) Info() InfoView {
 		warnings = append(warnings, message(a.lang, w.key, w.args...))
 	}
 	return InfoView{
+		Mobile: a.mobile, Platform: runtime.GOOS, SavedIn: a.savedIn,
 		Lang: a.lang, Language: a.cfg.Language, System: resolveLanguage(""),
 		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
 		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
@@ -424,6 +436,9 @@ func (a *App) SetLanguage(lang string) error {
 // initAutostart turns on start at login the first time the app runs, and
 // refreshes the registration on every start (the app may have been moved).
 func (a *App) initAutostart() {
+	if a.mobile {
+		return // phones have no start at login
+	}
 	a.mu.Lock()
 	if a.cfg.Autostart == nil {
 		on := true
@@ -481,12 +496,55 @@ func (a *App) OpenDownloadDir() error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	if a.mobile {
+		// iOS: the Files app opens a folder through this URL scheme. On
+		// Android there is no equivalent; the interface says where files are.
+		if runtime.GOOS == "ios" {
+			application.Mobile.OpenURL("shareddocuments://" + (&url.URL{Path: dir}).EscapedPath())
+		}
+		return nil
+	}
 	return openInFileManager(dir)
 }
 
 // ShowFile opens the folder that contains a received file.
 func (a *App) ShowFile(path string) error {
+	if a.mobile {
+		return a.OpenDownloadDir()
+	}
 	return openInFileManager(filepath.Dir(path))
+}
+
+// SetSystemLanguage tells the Go side the system language seen by the web
+// view (navigator.language). Only phones need it: there the Go side cannot
+// ask the system. It returns the language now in use.
+func (a *App) SetSystemLanguage(tag string) string {
+	a.mu.Lock()
+	if a.mobile && normalizeLanguage(tag) != "" {
+		systemLanguageHint = tag
+		a.lang = resolveLanguage(a.cfg.Language)
+	}
+	lang := a.lang
+	a.mu.Unlock()
+	return lang
+}
+
+// keepAwake stops a phone from sleeping while files are moving: a sleeping
+// phone suspends the app and breaks the transfer. No-op on computers.
+func (a *App) keepAwake() {
+	if !a.mobile {
+		return
+	}
+	a.mu.Lock()
+	active := false
+	for _, t := range a.transfers {
+		if t.view.State == "running" || t.view.State == "waiting" {
+			active = true
+			break
+		}
+	}
+	a.mu.Unlock()
+	application.Mobile.SetKeepAwake(active)
 }
 
 // ---------- transfer bookkeeping ----------
@@ -574,6 +632,9 @@ func (a *App) finish(id string, files []string, err error) {
 // emit sends a transfer update to the frontend; progress updates are
 // limited to about ten per second per transfer.
 func (a *App) emit(id string, force bool) {
+	if force {
+		a.keepAwake() // a transfer started, finished or is waiting
+	}
 	a.mu.Lock()
 	t := a.transfers[id]
 	if t == nil || (!force && time.Since(t.lastEmit) < 100*time.Millisecond) {

@@ -1,5 +1,7 @@
-// NitroGo is a desktop app, compatible with NitroShare 0.3.x, for sending
-// files between computers on the same network.
+// NitroGo is an app, compatible with NitroShare 0.3.x, for sending files
+// between devices on the same network. The same code builds for computers
+// (Windows, macOS, Linux) and, with Wails' mobile support, for phones
+// (Android, iOS): see platform.go for what differs there.
 package main
 
 import (
@@ -26,6 +28,7 @@ var trayIcon []byte
 var trayTemplateIcon []byte
 
 func main() {
+	setupMobileStorage() // before anything reads the settings or opens the log
 	logger := openLog()
 	defer recoverFatal()
 
@@ -36,7 +39,7 @@ func main() {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 
-	app := application.New(application.Options{
+	opts := application.Options{
 		Name:         "NitroGo",
 		Description:  "Send files between computers, compatible with NitroShare",
 		Logger:       logger,
@@ -51,7 +54,12 @@ func main() {
 			// Keep running (and receiving) when the window is closed.
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
-		SingleInstance: &application.SingleInstanceOptions{
+		// Go's signal handlers crash the app on iOS.
+		DisableDefaultSignalHandler: runtime.GOOS == "ios",
+		OnShutdown:                  stop,
+	}
+	if !svc.mobile {
+		opts.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID: "io.github.simonxkodo.nitrogo",
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
 				log.Printf("second instance launched, args=%q", d.Args)
@@ -61,9 +69,9 @@ func main() {
 					svc.showWindow()
 				}
 			},
-		},
-		OnShutdown: stop,
-	})
+		}
+	}
+	app := application.New(opts)
 	svc.app = app
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -74,12 +82,29 @@ func main() {
 		MinWidth:         640,
 		MinHeight:        480,
 		URL:              "/",
-		EnableFileDrop:   true,
+		EnableFileDrop:   !svc.mobile,
 		Hidden:           startedHidden(), // started at login: menu bar only
 		BackgroundColour: application.NewRGB(246, 247, 249),
 	})
 	svc.win = win
 
+	if !svc.mobile {
+		setupDesktop(app, svc, win)
+	}
+
+	svc.start(ctx)
+	svc.initAutostart()
+
+	log.Printf("running: os=%s lang=%s hidden=%v", runtime.GOOS, svc.lang, startedHidden())
+	if err := app.Run(); err != nil {
+		fatal(err)
+	}
+	log.Printf("exiting normally")
+}
+
+// setupDesktop wires what only computers have: a window that hides instead
+// of closing, drag and drop, files from the file manager, the tray icon.
+func setupDesktop(app *application.App, svc *App, win *application.WebviewWindow) {
 	// Closing the window hides it: the app keeps receiving files and stays
 	// reachable from the menu bar / notification area.
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -144,13 +169,4 @@ func main() {
 		menu.Update()
 	}
 	tray.OnClick(svc.showWindow)
-
-	svc.start(ctx)
-	svc.initAutostart()
-
-	log.Printf("running: lang=%s hidden=%v", svc.lang, startedHidden())
-	if err := app.Run(); err != nil {
-		fatal(err)
-	}
-	log.Printf("exiting normally")
 }

@@ -72,6 +72,8 @@ func OSName() string {
 		return "linux"
 	case "android":
 		return "android"
+	case "ios":
+		return "ios" // not known to NitroShare, which shows it as "unknown"
 	}
 	return "unknown"
 }
@@ -246,8 +248,30 @@ func broadcastAddrs() []net.IP {
 			add(b)
 		}
 	}
+	if len(out) == 0 {
+		// The interfaces cannot be listed (Android 11+ forbids it to apps):
+		// guess the usual home network, a /24 around our own address.
+		if ip := outboundIPv4(); ip != nil {
+			add(net.IPv4(ip[0], ip[1], ip[2], 255))
+		}
+	}
 	add(net.IPv4bcast)
 	return out
+}
+
+// outboundIPv4 is the local address used to reach the network, found
+// without listing interfaces. No packet is sent: a UDP "connection" only
+// asks the system for a route.
+func outboundIPv4() net.IP {
+	c, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return nil
+	}
+	defer c.Close()
+	if a, ok := c.LocalAddr().(*net.UDPAddr); ok && !a.IP.IsLoopback() && !a.IP.IsUnspecified() {
+		return a.IP.To4()
+	}
+	return nil
 }
 
 // LocalIPv4s lists this machine's non-loopback IPv4 addresses.
@@ -257,6 +281,11 @@ func LocalIPv4s() []string {
 	for _, a := range addrs {
 		if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLoopback() && ipn.IP.To4() != nil {
 			out = append(out, ipn.IP.String())
+		}
+	}
+	if len(out) == 0 {
+		if ip := outboundIPv4(); ip != nil {
+			out = append(out, ip.String())
 		}
 	}
 	return out

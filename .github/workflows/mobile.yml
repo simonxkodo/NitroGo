@@ -1,0 +1,155 @@
+name: Mobile
+
+# Builds the phone apps with Wails (see Taskfile.yml).
+#
+# Started by hand (Actions > Mobile > Run workflow) or by a version tag.
+# The iOS job runs on a Mac, whose minutes count 10x on private
+# repositories, so by hand it only runs when asked for.
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Build the Android APK
+        type: boolean
+        default: true
+      ios:
+        description: Build the iOS app (Mac runner)
+        type: boolean
+        default: false
+  push:
+    tags: ["v*", "[0-9]*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WAILS_VERSION: v3.1.0
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      code: ${{ steps.v.outputs.code }}
+    steps:
+      - id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+          # Android and App Store Connect need a build number that grows
+          # with every build: the run number does.
+          echo "code=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: version
+    if: github.event_name == 'push' || inputs.android
+    runs-on: ubuntu-24.04
+    env:
+      NITROGO_VERSION: ${{ needs.version.outputs.version }}
+      NITROGO_VERSION_CODE: ${{ needs.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Android SDK platform, build tools and NDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" | grep -v "^\[" || true
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Install the Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@$WAILS_VERSION
+
+      # Android only installs an update signed with the same key as the app
+      # it replaces. With these repository secrets every build is signed with
+      # your key; without them a throwaway debug key is used and each build
+      # must be installed after uninstalling the previous one.
+      #   ANDROID_KEYSTORE            the keystore (.jks), base64
+      #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      - name: Signing key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE secret: the APK is signed with a throwaway debug key."
+          fi
+      - name: Build the APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          wails3 task android:package
+          mkdir -p out
+          cp bin/NitroGo.apk "out/NitroGo-$NITROGO_VERSION-android-arm64.apk"
+          ls -la out
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging out/*.apk | grep -E "^package|^sdkVersion|^targetSdkVersion|^application-label:|native-code"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: out/*.apk
+
+  ios:
+    needs: version
+    if: github.event_name == 'push' || inputs.ios
+    # Intel runner: GitHub's Apple Silicon runners are often out of capacity.
+    runs-on: macos-26-intel
+    env:
+      NITROGO_VERSION: ${{ needs.version.outputs.version }}
+      NITROGO_BUILD: ${{ needs.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install the Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@$WAILS_VERSION
+      # For now this only proves that the app builds for iOS (Simulator,
+      # ad-hoc signature). A build for real iPhones and TestFlight needs an
+      # Apple Distribution certificate and a provisioning profile.
+      - name: Build for the iOS Simulator
+        run: |
+          xcodebuild -version
+          wails3 task ios:package NITROGO_VERSION="$NITROGO_VERSION" NITROGO_BUILD="$NITROGO_BUILD"
+          ls -la bin bin/NitroGo.app
+          plutil -p bin/NitroGo.app/Info.plist | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|NSLocalNetwork|UIFileSharing"
+          codesign --verify --verbose bin/NitroGo.app
+
+  release:
+    if: github.event_name == 'push'
+    needs: [version, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: android
+          path: dist
+      - name: Attach the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release is normally created on the GitHub website, which also
+          # creates the tag; create it if it is not there yet.
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "NitroGo ${{ needs.version.outputs.version }}" --generate-notes
+          fi
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber dist/*

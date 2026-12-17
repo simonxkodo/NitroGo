@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 )
 
@@ -22,12 +23,47 @@ type Config struct {
 
 var configMu sync.Mutex
 
-func ConfigPath() (string, error) {
+// dataDir, when set, replaces the per-user settings folder. Phones have no
+// such folder: the app passes its private storage directory.
+var dataDir string
+
+// SetDataDir makes the settings live in dir. Call it before LoadConfig.
+func SetDataDir(dir string) { dataDir = dir }
+
+// DataDir is the folder holding the settings (and the app's log).
+func DataDir() (string, error) {
+	if dataDir != "" {
+		return dataDir, nil
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "nitrogo", "config.json"), nil
+	return filepath.Join(dir, "nitrogo"), nil
+}
+
+func ConfigPath() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config.json"), nil
+}
+
+// defaultDeviceName is the host name, or the kind of device where the
+// system does not give a useful one (phones report "localhost").
+func defaultDeviceName() string {
+	name, _ := os.Hostname()
+	if name != "" && name != "localhost" {
+		return name
+	}
+	switch runtime.GOOS {
+	case "android":
+		return "Android"
+	case "ios":
+		return "iPhone"
+	}
+	return "NitroGo"
 }
 
 // DefaultDownloadDir is ~/Downloads/NitroShare, as in NitroShare.
@@ -61,10 +97,7 @@ func LoadConfig() (Config, error) {
 		changed = true
 	}
 	if c.Name == "" {
-		c.Name, _ = os.Hostname()
-		if c.Name == "" {
-			c.Name = "NitroGo"
-		}
+		c.Name = defaultDeviceName()
 		changed = true
 	}
 	if c.DownloadDir == "" {

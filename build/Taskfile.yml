@@ -1,0 +1,20 @@
+# Tasks shared by the Android and iOS builds (build/android, build/ios).
+version: '3'
+
+tasks:
+  go:mod:tidy:
+    summary: Runs `go mod tidy`
+    internal: true
+    cmds:
+      - go mod tidy
+
+  build:frontend:
+    summary: Nothing to build
+    desc: |
+      The frontend (frontend/) is plain HTML, CSS and JavaScript embedded in
+      the Go program as it is: there is no bundler and no npm step.
+    internal: true
+    run: once
+    cmds:
+      - cmd: echo "frontend - nothing to build"
+        silent: true

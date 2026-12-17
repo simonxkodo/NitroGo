@@ -12,13 +12,16 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"nitrogo/nitro"
 )
 
 // A GUI app has no console: when it fails, nobody sees why. NitroGo writes
 // its log to a file and shows fatal errors in a dialog.
 //
 // Log file: macOS ~/Library/Application Support/nitrogo/nitrogo.log,
-// Windows %AppData%\nitrogo\nitrogo.log, Linux ~/.config/nitrogo/nitrogo.log.
+// Windows %AppData%\nitrogo\nitrogo.log, Linux ~/.config/nitrogo/nitrogo.log;
+// on phones, in the app's private storage.
 
 var logPath string
 
@@ -28,8 +31,7 @@ const maxLogSize = 1 << 20 // the log is started afresh beyond 1 MiB
 // when the app is started from a terminal). It returns the Wails logger.
 func openLog() *slog.Logger {
 	var w io.Writer = os.Stderr
-	if dir, err := os.UserConfigDir(); err == nil {
-		dir = filepath.Join(dir, "nitrogo")
+	if dir, err := nitro.DataDir(); err == nil {
 		if os.MkdirAll(dir, 0o755) == nil {
 			logPath = filepath.Join(dir, "nitrogo.log")
 			flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND

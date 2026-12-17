@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NitroGo</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
@@ -39,7 +39,8 @@
           <button class="btn small" type="submit" data-i18n="devices.add"></button>
         </form>
       </div>
-      <p class="hint" data-i18n="devices.hint"></p>
+      <p class="hint desktop-only" data-i18n="devices.hint"></p>
+      <p class="hint mobile-only" data-i18n="devices.hintMobile"></p>
       <div id="peers" class="peers"></div>
     </section>
 
@@ -72,7 +73,7 @@
         <span data-i18n="settings.name"></span>
         <input id="set-name" maxlength="64">
       </label>
-      <div class="field">
+      <div class="field desktop-only">
         <span data-i18n="settings.dir"></span>
         <div class="row">
           <code id="set-dir" class="path"></code>
@@ -83,7 +84,7 @@
         <span data-i18n="settings.language"></span>
         <select id="set-lang"></select>
       </label>
-      <label class="check">
+      <label class="check desktop-only">
         <input type="checkbox" id="set-autostart">
         <span data-i18n="settings.autostart"></span>
       </label>

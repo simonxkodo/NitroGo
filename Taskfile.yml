@@ -1,0 +1,18 @@
+# Builds of the phone apps (Android, iOS) with Wails:
+#
+#   wails3 task android:package        release APK for phones (arm64)
+#   wails3 task ios:package            app for the iOS Simulator
+#   wails3 task ios:package:ipa IOS_PLATFORM=device CODESIGN_IDENTITY=... PROVISIONING_PROFILE=...
+#
+# The desktop apps (Windows, macOS, Linux) do not use this file: they are
+# built with plain `go build`, see .github/workflows/build.yml.
+version: '3'
+
+vars:
+  APP_NAME: "NitroGo"
+  BIN_DIR: "bin"
+
+includes:
+  common: ./build/Taskfile.yml
+  ios: ./build/ios/Taskfile.yml
+  android: ./build/android/Taskfile.yml

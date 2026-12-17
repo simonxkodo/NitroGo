@@ -15,11 +15,19 @@ func resolveLanguage(setting string) string {
 	if isSupported(setting) {
 		return setting
 	}
-	if l := normalizeLanguage(systemLanguage()); l != "" {
+	sys := systemLanguageHint
+	if sys == "" {
+		sys = systemLanguage()
+	}
+	if l := normalizeLanguage(sys); l != "" {
 		return l
 	}
 	return supportedLanguages[0]
 }
+
+// systemLanguageHint is the system language as reported by the web view. It
+// is used on phones, where the Go side has no way to ask the system.
+var systemLanguageHint string
 
 func isSupported(l string) bool {
 	for _, s := range supportedLanguages {

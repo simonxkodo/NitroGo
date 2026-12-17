@@ -142,3 +142,38 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff;
   padding: 8px 14px; border-radius: 8px; font-size: 13px; max-width: 80vw; z-index: 20; }
 .toast.err { background: var(--err); }
+
+/* ---------- phones ---------- */
+
+.mobile-only { display: none; }
+body.mobile .mobile-only { display: revert; }
+body.mobile .desktop-only { display: none !important; }
+
+body.mobile, body.mobile * { -webkit-tap-highlight-color: transparent; }
+body.mobile { font-size: 15px; }
+/* iOS zooms the page when a focused field has text smaller than 16px. */
+body.mobile input, body.mobile select { font-size: 16px; }
+body.mobile .btn { padding: 9px 14px; }
+body.mobile .btn.small { padding: 7px 12px; font-size: 14px; }
+body.mobile .icon-btn { padding: 6px 8px; font-size: 16px; }
+body.mobile .topbar { padding: 12px 14px; padding-top: calc(12px + env(safe-area-inset-top)); }
+body.mobile main { padding: 14px 14px calc(24px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+body.mobile .banner { margin: 10px 14px 0; }
+body.mobile .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
+
+@media (max-width: 640px) {
+  .topbar { gap: 10px; flex-wrap: wrap; }
+  .me { min-width: 0; flex: 1 1 100%; }
+  .me > div { min-width: 0; flex: 1; }
+  .me-name > span, .me-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .me-name > span { max-width: 62vw; }
+  .top-actions { width: 100%; }
+  .top-actions .btn { flex: 1; }
+  .section-head { flex-wrap: wrap; }
+  .add-form { width: 100%; margin-top: 8px; }
+  .add-form input { flex: 1; width: auto; min-width: 0; }
+  .peers { grid-template-columns: 1fr; }
+  .t-row { flex-wrap: wrap; }
+  .t-main { flex-basis: 60%; }
+  .dialog, .dialog.wide { width: 92vw; padding: 18px; }
+}

@@ -1,3 +1,5 @@
+//go:build darwin && !ios
+
 // Provider for the macOS Services menu entry "Send with NitroGo".
 #import <Cocoa/Cocoa.h>
 
