@@ -19,24 +19,16 @@ Gli eseguibili vengono prodotti dalle GitHub Actions:
 
 ### Primo avvio su macOS
 
-L'app non è ancora firmata e notarizzata da Apple, quindi al primo avvio macOS mostra
-"NitroGo non è stata aperta". Scegli **Fine** (non "Sposta nel Cestino"), poi:
-
-1. apri **Impostazioni di Sistema → Privacy e sicurezza**;
-2. nella sezione **Sicurezza** clicca **Apri comunque** accanto a "NitroGo è stata bloccata";
-3. conferma, poi scegli di nuovo **Apri comunque**.
-
-In alternativa, nel Terminale:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/NitroGo.app
-```
-
-Va fatto una sola volta.
+L'app è firmata e notarizzata da Apple: si apre con un doppio clic. macOS chiede solo
+conferma perché è stata scaricata da Internet.
 
 Al primo avvio macOS chiede il permesso di accedere alla **rete locale**: va concesso,
 altrimenti NitroGo non vede gli altri dispositivi. Si può cambiare da
 Impostazioni di Sistema → Privacy e sicurezza → Rete locale.
+
+Le build di prova prese dalla scheda *Actions* di un fork, senza i secrets di firma, non
+sono notarizzate. Al primo avvio macOS le blocca: scegli **Fine**, poi Impostazioni di
+Sistema → Privacy e sicurezza → **Apri comunque**.
 
 ### Primo avvio su Windows
 
