@@ -19,12 +19,20 @@ Gli eseguibili vengono prodotti dalle GitHub Actions:
 
 ### Primo avvio su macOS
 
-L'app non è firmata con un certificato Apple, quindi al primo avvio Gatekeeper la blocca.
-Fai clic destro su **NitroGo.app** → **Apri** → **Apri**. In alternativa, nel Terminale:
+L'app non è ancora firmata e notarizzata da Apple, quindi al primo avvio macOS mostra
+"NitroGo non è stata aperta". Scegli **Fine** (non "Sposta nel Cestino"), poi:
+
+1. apri **Impostazioni di Sistema → Privacy e sicurezza**;
+2. nella sezione **Sicurezza** clicca **Apri comunque** accanto a "NitroGo è stata bloccata";
+3. conferma, poi scegli di nuovo **Apri comunque**.
+
+In alternativa, nel Terminale:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/NitroGo.app
 ```
+
+Va fatto una sola volta.
 
 Al primo avvio macOS chiede il permesso di accedere alla **rete locale**: va concesso,
 altrimenti NitroGo non vede gli altri dispositivi. Si può cambiare da
