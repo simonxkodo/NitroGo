@@ -31,6 +31,9 @@ ManifestDPIAware true
 ; Name of the start-at-login entry the app writes (Wails autostart).
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define RUN_VALUE "nitrogo"
+; Right-click "Send with NitroGo" on files (*) and folders (Directory).
+!define MENU_FILES "Software\Classes\*\shell\NitroGo"
+!define MENU_DIRS "Software\Classes\Directory\shell\NitroGo"
 
 Name "${APP}"
 OutFile "${OUTFILE}"
@@ -73,6 +76,21 @@ LangString RunNow ${LANG_ITALIAN} "Apri NitroGo adesso"
 LangString RunNow ${LANG_SPANISH} "Abrir NitroGo ahora"
 LangString RunNow ${LANG_PORTUGUESEBR} "Abrir o NitroGo agora"
 
+LangString SendWith ${LANG_ENGLISH} "Send with NitroGo"
+LangString SendWith ${LANG_ITALIAN} "Invia con NitroGo"
+LangString SendWith ${LANG_SPANISH} "Enviar con NitroGo"
+LangString SendWith ${LANG_PORTUGUESEBR} "Enviar com o NitroGo"
+
+; Adds "Send with NitroGo" to the right-click menu of one kind of item.
+!macro AddMenu KEY
+  WriteRegStr HKCU "${KEY}" "" "$(SendWith)"
+  WriteRegStr HKCU "${KEY}" "Icon" '"$INSTDIR\${APP}.exe"'
+  ; Keep the entry when many items are selected (one NitroGo start per item;
+  ; the running NitroGo collects them into one request).
+  WriteRegStr HKCU "${KEY}" "MultiSelectModel" "Player"
+  WriteRegStr HKCU "${KEY}\command" "" '"$INSTDIR\${APP}.exe" "%1"'
+!macroend
+
 ; NSIS picks the language matching the Windows display language by itself.
 
 ; A running NitroGo keeps its .exe locked: close it first.
@@ -90,6 +108,11 @@ Section "Install"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${APP}.exe"
+
+  ; Right-click menu (Windows 11: under "Show more options") and Send To.
+  !insertmacro AddMenu "${MENU_FILES}"
+  !insertmacro AddMenu "${MENU_DIRS}"
+  CreateShortcut "$SENDTO\${APP}.lnk" "$INSTDIR\${APP}.exe"
 
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
@@ -111,6 +134,9 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}.lnk"
+  Delete "$SENDTO\${APP}.lnk"
+  DeleteRegKey HKCU "${MENU_FILES}"
+  DeleteRegKey HKCU "${MENU_DIRS}"
 
   ; Remove start at login, written by the app itself.
   DeleteRegValue HKCU "${RUN_KEY}" "${RUN_VALUE}"

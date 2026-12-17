@@ -35,6 +35,45 @@
     <string>public.app-category.utilities</string>
     <!-- Shown by macOS when asking for the Local Network permission, needed
          to find other devices and to send and receive files. -->
+    <!-- Finder "Open With > NitroGo" for any file or folder. "Alternate":
+         NitroGo never becomes the default app for anything. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>File or folder to send</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+    </array>
+    <!-- Finder "Services > Send with NitroGo" (services_darwin.m). The
+         title is translated in Resources/<lang>.lproj/ServicesMenu.strings. -->
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Send with NitroGo</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>sendFiles</string>
+            <key>NSPortName</key>
+            <string>NitroGo</string>
+            <key>NSRequiredContext</key>
+            <dict/>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+    </array>
     <key>NSLocalNetworkUsageDescription</key>
     <string>NitroGo usa la rete locale per trovare gli altri computer e scambiare file con loro.</string>
 </dict>

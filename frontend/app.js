@@ -314,6 +314,9 @@ Events.On("dropped", (ev) => {
   else setPending(files);
 });
 Events.On("error", (ev) => toast(String(ev.data), true));
+// "Send with NitroGo" from the system (right-click menu, Send To, Open With,
+// Services): always ask which device, even if there is only one.
+Events.On("send-request", (ev) => { if (ev.data?.length) setPending(ev.data); });
 
 // ---------- start ----------
 
@@ -321,5 +324,7 @@ for (const tr of (await go.Transfers()) || []) transfers.set(tr.id, tr);
 await loadInfo();
 for (const tr of transfers.values()) if (tr.state === "waiting") { showOffer(tr); break; }
 await refreshPeers();
+const queued = await go.PendingSend();
+if (queued?.length) setPending(queued);
 setInterval(refreshPeers, 2000);
 setInterval(loadInfo, 15000);

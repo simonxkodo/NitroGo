@@ -6,6 +6,7 @@ import (
 	"context"
 	"embed"
 	"log"
+	"os"
 	"runtime"
 	"slices"
 
@@ -54,7 +55,9 @@ func main() {
 			UniqueID: "io.github.simonxkodo.nitrogo",
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
 				log.Printf("second instance launched, args=%q", d.Args)
-				if !slices.Contains(d.Args, hiddenFlag) {
+				if files := filesFromArgs(d.Args, d.WorkingDir); len(files) > 0 {
+					svc.requestSend(files) // right-click "Send with NitroGo", Send To
+				} else if !slices.Contains(d.Args, hiddenFlag) {
 					svc.showWindow()
 				}
 			},
@@ -104,6 +107,21 @@ func main() {
 		app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 			svc.showWindow()
 		})
+		// Finder "Open With > NitroGo": one event per file.
+		app.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(e *application.ApplicationEvent) {
+			if f := e.Context().Filename(); f != "" {
+				svc.requestSend([]string{f})
+			}
+		})
+		registerServices(svc) // Finder "Services > Send with NitroGo"
+	}
+
+	// Started with files: right-click "Send with NitroGo" or Send To while
+	// NitroGo was not running.
+	if wd, err := os.Getwd(); err == nil {
+		if files := filesFromArgs(os.Args, wd); len(files) > 0 {
+			svc.queueSend(files)
+		}
 	}
 
 	tray := app.SystemTray.New()

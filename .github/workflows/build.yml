@@ -140,6 +140,9 @@ jobs:
           cp out/NitroGo $APP/Contents/MacOS/NitroGo
           sed "s/@VERSION@/$VERSION/g" build/darwin/Info.plist > $APP/Contents/Info.plist
           plutil -lint $APP/Contents/Info.plist
+          # Translations of the Services menu entry.
+          cp -R build/darwin/*.lproj $APP/Contents/Resources/
+          plutil -lint $APP/Contents/Resources/*.lproj/ServicesMenu.strings
 
           ICONSET=out/icons.iconset
           mkdir -p $ICONSET

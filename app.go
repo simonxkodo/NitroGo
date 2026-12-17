@@ -32,7 +32,9 @@ type App struct {
 	disc      *nitro.Discovery
 	port      int
 	warnings  []warning
-	onLang    func() // refreshes texts outside the window (tray menu)
+	onLang    func()    // refreshes texts outside the window (tray menu)
+	pending   []string  // files to send, waiting for the user to pick a device
+	pendingAt time.Time // when files were last added to pending
 	transfers map[string]*transferState
 	order     []string
 }

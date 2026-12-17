@@ -71,6 +71,11 @@ Please attach it when reporting a problem.
 - Devices on the network appear by themselves. If they don't (because of a firewall, or a
   router that isolates Wi-Fi clients), you can add them **by IP address**.
 - To send, **drag files or folders onto a device**, or use "Files…" / "Folder…".
+- You can also send **from the file manager**, then pick the device:
+  - Windows: right-click → **Send with NitroGo** (on Windows 11 under "Show more options"),
+    or right-click → **Send to** → **NitroGo**. Added by the installer.
+  - macOS: right-click → **Open With** → **NitroGo**, or right-click → **Services** →
+    **Send with NitroGo**.
 - Before receiving, NitroGo **asks for confirmation**. You can turn on automatic
   acceptance in the settings.
 - If you close the window, NitroGo keeps running in the menu bar (Mac) or the notification

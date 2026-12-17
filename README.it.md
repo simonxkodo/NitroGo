@@ -70,6 +70,11 @@ Allegalo quando segnali un problema.
 - I dispositivi trovati compaiono da soli. Se non compaiono (firewall, router che isola il
   Wi-Fi) si possono aggiungere **con l'indirizzo IP**.
 - Per inviare, **trascina file o cartelle su un dispositivo** oppure usa "File…" / "Cartella…".
+- Si può inviare anche **dal Finder o da Esplora risorse**, scegliendo poi il dispositivo:
+  - Windows: tasto destro → **Invia con NitroGo** (su Windows 11 sotto "Mostra altre opzioni"),
+    oppure tasto destro → **Invia a** → **NitroGo**. Li aggiunge l'installer.
+  - macOS: tasto destro → **Apri con** → **NitroGo**, oppure tasto destro → **Servizi** →
+    **Invia con NitroGo**.
 - Prima di ricevere, NitroGo **chiede conferma**. Dalle impostazioni si può accettare
   tutto automaticamente.
 - Se chiudi la finestra, NitroGo resta attivo nella barra dei menu (Mac) o nell'area di
