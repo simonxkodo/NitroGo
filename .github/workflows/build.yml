@@ -60,7 +60,10 @@ jobs:
   # built here for every platform as well.
   windows-and-cli:
     needs: [test, version]
-    runs-on: ubuntu-latest
+    # Pinned: Ubuntu 24.04 ships NSIS 3.09. The NSIS 3.10 package of Ubuntu
+    # 26.04 (ubuntu-latest since December 2026) produced installers that
+    # closed right after starting on Windows 11.
+    runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -91,6 +94,7 @@ jobs:
       - name: Windows installers (NSIS)
         run: |
           sudo apt-get install -y --no-install-recommends nsis
+          makensis -VERSION
           for arch in amd64 arm64; do
             makensis -V2 -DVERSION="$NUMVER" -DARCH=$arch \
               -DEXE="$PWD/out/win-$arch/NitroGo.exe" \
