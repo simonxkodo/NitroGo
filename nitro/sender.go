@@ -1,6 +1,7 @@
-package main
+package nitro
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,7 +12,11 @@ import (
 	"time"
 )
 
-type sendItem struct {
+// ErrCanceled is returned by Send when its context is canceled.
+var ErrCanceled = errors.New("transfer was canceled")
+
+// Item is a file or directory to send.
+type Item struct {
 	abs   string // path on disk
 	name  string // relative name sent on the wire, "/"-separated
 	isDir bool
@@ -19,11 +24,11 @@ type sendItem struct {
 	mtime time.Time
 }
 
-// collectItems expands the paths given on the command line the same way
-// NitroShare does: a file is sent by its base name, a directory is sent with
-// its own name as the first path component. Symbolic links are skipped.
-func collectItems(paths []string) ([]sendItem, int64, error) {
-	var items []sendItem
+// CollectItems expands paths the same way NitroShare does: a file is sent by
+// its base name, a directory is sent with its own name as the first path
+// component. Symbolic links and special files are skipped.
+func CollectItems(paths []string) ([]Item, int64, error) {
+	var items []Item
 	var total int64
 	for _, p := range paths {
 		abs, err := filepath.Abs(p)
@@ -35,7 +40,7 @@ func collectItems(paths []string) ([]sendItem, int64, error) {
 			return nil, 0, err
 		}
 		if !info.IsDir() {
-			items = append(items, sendItem{abs: abs, name: filepath.Base(abs), size: info.Size(), mtime: info.ModTime()})
+			items = append(items, Item{abs: abs, name: filepath.Base(abs), size: info.Size(), mtime: info.ModTime()})
 			total += info.Size()
 			continue
 		}
@@ -55,10 +60,10 @@ func collectItems(paths []string) ([]sendItem, int64, error) {
 			if err != nil {
 				return err
 			}
-			it := sendItem{abs: path, name: filepath.ToSlash(rel), isDir: d.IsDir(), mtime: info.ModTime()}
+			it := Item{abs: path, name: filepath.ToSlash(rel), isDir: d.IsDir(), mtime: info.ModTime()}
 			if !it.isDir {
 				if !info.Mode().IsRegular() {
-					return nil // sockets, devices, ...
+					return nil
 				}
 				it.size = info.Size()
 				total += it.size
@@ -77,13 +82,27 @@ func collectItems(paths []string) ([]sendItem, int64, error) {
 }
 
 // Send transfers the items to addr (host:port) using the NitroShare 0.3.x
-// protocol, without TLS.
-func Send(addr, deviceName string, items []sendItem, total int64) error {
-	c, err := net.DialTimeout("tcp", addr, 10*time.Second)
+// protocol, without TLS. progress, if not nil, is called with the bytes sent
+// so far. Canceling ctx aborts the transfer and tells the receiver.
+func Send(ctx context.Context, addr, deviceName string, items []Item, total int64, progress func(done int64)) error {
+	d := net.Dialer{Timeout: 10 * time.Second}
+	c, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ErrCanceled
+		}
 		return fmt.Errorf("cannot connect to %s: %w", addr, err)
 	}
 	defer c.Close()
+
+	// On cancel, tell the receiver (as NitroShare does) and close the
+	// connection, which unblocks any pending write.
+	stop := context.AfterFunc(ctx, func() {
+		_ = c.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = writePacket(c, packetError, []byte(ErrCanceled.Error()))
+		c.Close()
+	})
+	defer stop()
 
 	// The receiver may abort at any moment with an Error packet; read in the
 	// background so we notice it while still writing.
@@ -106,8 +125,7 @@ func Send(addr, deviceName string, items []sendItem, total int64) error {
 		if err := writeJSONPacket(c, transferHeader{Name: deviceName, Size: itoa(total), Count: itoa(int64(len(items)))}); err != nil {
 			return err
 		}
-		prog := newProgress("to "+addr, total)
-		defer prog.done()
+		var done int64
 		buf := make([]byte, chunkSize)
 		for _, it := range items {
 			ms := itoa(it.mtime.UnixMilli())
@@ -122,13 +140,21 @@ func Send(addr, deviceName string, items []sendItem, total int64) error {
 			if err := writeJSONPacket(c, h); err != nil {
 				return err
 			}
-			if err := sendFile(c, it, buf, prog); err != nil {
+			if err := sendFile(c, it, buf, func(n int64) {
+				done += n
+				if progress != nil {
+					progress(done)
+				}
+			}); err != nil {
 				return err
 			}
 		}
 		return nil
 	}()
 
+	if ctx.Err() != nil {
+		return ErrCanceled
+	}
 	if writeErr != nil {
 		// Prefer the receiver's explanation if it sent one.
 		select {
@@ -140,15 +166,23 @@ func Send(addr, deviceName string, items []sendItem, total int64) error {
 		}
 		return writeErr
 	}
+	// The receiver may wait for its user to accept before reading, so allow
+	// time for that as well.
 	select {
 	case err := <-result:
+		if ctx.Err() != nil {
+			return ErrCanceled
+		}
 		return err
-	case <-time.After(idleTimeout):
+	case <-time.After(idleTimeout + confirmTimeout):
 		return errors.New("timed out waiting for the other device to confirm")
 	}
 }
 
-func sendFile(w io.Writer, it sendItem, buf []byte, prog *progress) error {
+// confirmTimeout is how long a receiver may take to accept a transfer.
+const confirmTimeout = 2 * time.Minute
+
+func sendFile(w io.Writer, it Item, buf []byte, sent func(int64)) error {
 	f, err := os.Open(it.abs)
 	if err != nil {
 		return err
@@ -170,7 +204,7 @@ func sendFile(w io.Writer, it sendItem, buf []byte, prog *progress) error {
 			return err
 		}
 		left -= int64(read)
-		prog.add(int64(read))
+		sent(int64(read))
 	}
 	return nil
 }

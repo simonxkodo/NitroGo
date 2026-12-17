@@ -1,0 +1,117 @@
+package nitro
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// Config is shared by the command-line and the graphical app.
+type Config struct {
+	UUID        string   `json:"uuid"`
+	Name        string   `json:"name"`
+	DownloadDir string   `json:"download_dir,omitempty"`
+	AutoAccept  bool     `json:"auto_accept,omitempty"`
+	ManualPeers []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
+}
+
+var configMu sync.Mutex
+
+func ConfigPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "nitrogo", "config.json"), nil
+}
+
+// DefaultDownloadDir is ~/Downloads/NitroShare, as in NitroShare.
+func DefaultDownloadDir() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Downloads", "NitroShare")
+}
+
+// LoadConfig reads the configuration, filling in and saving defaults (a new
+// device id, the host name) on first run.
+func LoadConfig() (Config, error) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	var c Config
+	path, err := ConfigPath()
+	if err != nil {
+		return c, err
+	}
+	if data, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(data, &c); err != nil {
+			return c, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	changed := false
+	if c.UUID == "" {
+		c.UUID = newUUID()
+		changed = true
+	}
+	if c.Name == "" {
+		c.Name, _ = os.Hostname()
+		if c.Name == "" {
+			c.Name = "NitroGo"
+		}
+		changed = true
+	}
+	if c.DownloadDir == "" {
+		c.DownloadDir = DefaultDownloadDir()
+	}
+	if changed {
+		if err := saveLocked(path, c); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
+}
+
+func SaveConfig(c Config) error {
+	configMu.Lock()
+	defer configMu.Unlock()
+	path, err := ConfigPath()
+	if err != nil {
+		return err
+	}
+	return saveLocked(path, c)
+}
+
+func saveLocked(path string, c Config) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(c, "", "  ")
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func newUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("{%x-%x-%x-%x-%x}", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// HumanBytes formats a size as "1.5 MiB".
+func HumanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}

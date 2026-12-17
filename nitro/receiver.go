@@ -1,30 +1,56 @@
-package main
+package nitro
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 )
 
 const idleTimeout = 60 * time.Second
 
+// ErrRefused is reported when the user declines an incoming transfer.
+var ErrRefused = errors.New("transfer was refused")
+
+// Transfer describes a transfer in either direction.
+type Transfer struct {
+	ID       string `json:"id"`
+	Incoming bool   `json:"incoming"`
+	Peer     string `json:"peer"` // the other device's name
+	Addr     string `json:"addr"`
+	Items    int    `json:"items"`
+	Size     int64  `json:"size"`
+}
+
+var transferSeq atomic.Int64
+
+func newTransferID() string { return fmt.Sprintf("t%d", transferSeq.Add(1)) }
+
 type Receiver struct {
-	Dir string
+	// Dir returns the folder where files are saved; it is called once per
+	// transfer, so it may change while the receiver runs.
+	Dir func() string
 	// WindowsNames applies Windows filename rules. True on Windows; can be
 	// forced elsewhere to test the behaviour.
 	WindowsNames bool
-	Log          *log.Logger
+
+	// Confirm, if set, is called after the transfer header is read and may
+	// block while the user decides. Returning false refuses the transfer.
+	Confirm func(t Transfer) bool
+	// Progress is called after each chunk with the bytes received so far.
+	Progress func(t Transfer, done int64)
+	// Finished is called once per connection with the saved files or an error.
+	Finished func(t Transfer, files []string, err error)
 }
 
 func NewReceiver(dir string) *Receiver {
-	return &Receiver{Dir: dir, WindowsNames: runtime.GOOS == "windows", Log: log.Default()}
+	return &Receiver{Dir: func() string { return dir }, WindowsNames: runtime.GOOS == "windows"}
 }
 
 func (r *Receiver) Serve(ln net.Listener) error {
@@ -38,8 +64,10 @@ func (r *Receiver) Serve(ln net.Listener) error {
 		}
 		go func() {
 			defer c.Close()
-			if err := r.handle(c); err != nil {
-				r.Log.Printf("transfer from %s failed: %v", c.RemoteAddr(), err)
+			t := Transfer{ID: newTransferID(), Incoming: true, Addr: c.RemoteAddr().String(), Peer: "?"}
+			files, err := r.handle(c, &t)
+			if r.Finished != nil {
+				r.Finished(t, files, err)
 			}
 		}()
 	}
@@ -54,7 +82,7 @@ func (d deadlineReader) Read(p []byte) (int, error) {
 
 // handle runs one incoming transfer. On failure it tells the sender why
 // with an Error packet, as NitroShare does.
-func (r *Receiver) handle(c net.Conn) (err error) {
+func (r *Receiver) handle(c net.Conn, t *Transfer) (received []string, err error) {
 	var cur *incomingFile
 	defer func() {
 		if cur != nil {
@@ -72,15 +100,19 @@ func (r *Receiver) handle(c net.Conn) (err error) {
 		Count flexInt `json:"count"`
 	}
 	if err := readJSON(in, &hdr); err != nil {
-		return fmt.Errorf("unable to read transfer header: %w", err)
+		return nil, fmt.Errorf("unable to read transfer header: %w", err)
 	}
-	r.Log.Printf("receiving %d item(s), %s, from %q (%s)", hdr.Count, humanBytes(int64(hdr.Size)), hdr.Name, c.RemoteAddr())
+	t.Peer, t.Size, t.Items = hdr.Name, int64(hdr.Size), int(hdr.Count)
 
-	if err := os.MkdirAll(r.Dir, 0o755); err != nil {
-		return err
+	if r.Confirm != nil && !r.Confirm(*t) {
+		return nil, ErrRefused
 	}
-	prog := newProgress("from "+hdr.Name, int64(hdr.Size))
-	var received []string
+
+	dir := r.Dir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	var done int64
 
 	for remaining := int64(hdr.Count); remaining > 0; remaining-- {
 		var item struct {
@@ -90,66 +122,65 @@ func (r *Receiver) handle(c net.Conn) (err error) {
 			Size         flexInt `json:"size"`
 		}
 		if err := readJSON(in, &item); err != nil {
-			return fmt.Errorf("unable to read item header: %w", err)
+			return received, fmt.Errorf("unable to read item header: %w", err)
 		}
 		rel, err := safeRelPath(item.Name, r.WindowsNames)
 		if err != nil {
-			return err
+			return received, err
 		}
-		target := filepath.Join(r.Dir, rel)
+		target := filepath.Join(dir, rel)
 
 		if item.Directory {
 			if err := os.MkdirAll(target, 0o755); err != nil {
-				return fmt.Errorf("unable to create %s: %w", rel, err)
+				return received, fmt.Errorf("unable to create %s: %w", rel, err)
 			}
 			continue
 		}
 		if item.Size < 0 {
-			return errors.New("negative file size")
+			return received, errors.New("negative file size")
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return fmt.Errorf("unable to create directory for %s: %w", rel, err)
+			return received, fmt.Errorf("unable to create directory for %s: %w", rel, err)
 		}
 		cur, err = createIncoming(target)
 		if err != nil {
-			return fmt.Errorf("unable to open %s: %w", rel, err)
+			return received, fmt.Errorf("unable to open %s: %w", rel, err)
 		}
 		for left := int64(item.Size); left > 0; {
 			p, err := readPacket(in)
 			if err != nil {
-				return err
+				return received, err
 			}
 			switch p.Type {
 			case packetBinary:
 			case packetError:
-				return remoteError(p.Data)
+				return received, remoteError(p.Data)
 			default:
-				return errors.New("binary packet expected")
+				return received, errors.New("binary packet expected")
 			}
 			if int64(len(p.Data)) > left {
-				return errors.New("binary packet exceeds declared size")
+				return received, errors.New("binary packet exceeds declared size")
 			}
 			if _, err := cur.f.Write(p.Data); err != nil {
-				return err
+				return received, err
 			}
 			left -= int64(len(p.Data))
-			prog.add(int64(len(p.Data)))
+			done += int64(len(p.Data))
+			if r.Progress != nil {
+				r.Progress(*t, done)
+			}
 		}
 		final, err := cur.commit(time.UnixMilli(int64(item.LastModified)))
 		cur = nil
 		if err != nil {
-			return err
+			return received, err
 		}
 		received = append(received, final)
 	}
-	prog.done()
 	if err := writePacket(c, packetSuccess, nil); err != nil {
-		return err
+		return received, err
 	}
-	for _, f := range received {
-		r.Log.Printf("  saved %s", f)
-	}
-	return nil
+	return received, nil
 }
 
 func readJSON(r io.Reader, v any) error {
@@ -166,12 +197,16 @@ func readJSON(r io.Reader, v any) error {
 	return fmt.Errorf("unexpected packet type %d", p.Type)
 }
 
-func remoteError(data []byte) error {
-	return fmt.Errorf("the other device reported: %s", string(data))
-}
+// RemoteError is an error reported by the other device.
+type RemoteError struct{ Message string }
 
-// incomingFile is written as "<name>.nitrogo-part" and renamed when complete,
-// so an interrupted transfer never leaves a truncated file with the real name.
+func (e *RemoteError) Error() string { return "the other device reported: " + e.Message }
+
+func remoteError(data []byte) error { return &RemoteError{Message: string(data)} }
+
+// incomingFile is written as a hidden ".<name>.*.nitrogo-part" file and
+// renamed when complete, so an interrupted transfer never leaves a truncated
+// file with the real name.
 type incomingFile struct {
 	f      *os.File
 	target string

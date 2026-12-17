@@ -1,4 +1,4 @@
-package main
+package nitro
 
 // Wire format of the NitroShare 0.3.x transfer protocol (TCP, default port 40818).
 //

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NitroGo</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="me">
+      <img src="icon.png" alt="" class="logo">
+      <div>
+        <div class="me-name"><span id="my-name">…</span>
+          <button class="icon-btn" id="rename-btn" title="Cambia nome">✎</button>
+        </div>
+        <div class="me-status" id="my-status">Avvio…</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn ghost" id="open-dir-btn">Cartella ricevuti</button>
+      <button class="btn ghost" id="settings-btn">Impostazioni</button>
+    </div>
+  </header>
+
+  <div id="warnings"></div>
+  <div class="banner info hidden" id="pending-banner">
+    <span id="pending-text"></span>
+    <button class="btn small ghost" id="pending-cancel">Annulla</button>
+  </div>
+
+  <main>
+    <section>
+      <div class="section-head">
+        <h2>Dispositivi</h2>
+        <form id="add-form" class="add-form">
+          <input id="add-input" placeholder="Aggiungi per IP, es. 192.168.1.20" autocomplete="off" spellcheck="false">
+          <button class="btn small" type="submit">Aggiungi</button>
+        </form>
+      </div>
+      <p class="hint">Trascina file o cartelle su un dispositivo per inviarli.</p>
+      <div id="peers" class="peers"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Trasferimenti</h2>
+        <button class="btn small ghost hidden" id="clear-btn">Pulisci elenco</button>
+      </div>
+      <div id="transfers" class="transfers"></div>
+    </section>
+  </main>
+
+  <!-- incoming transfer -->
+  <div class="modal hidden" id="offer-modal">
+    <div class="dialog">
+      <h3>File in arrivo</h3>
+      <p id="offer-text"></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" id="offer-refuse">Rifiuta</button>
+        <button class="btn" id="offer-accept">Accetta</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- settings -->
+  <div class="modal hidden" id="settings-modal">
+    <div class="dialog wide">
+      <h3>Impostazioni</h3>
+      <label class="field">
+        <span>Nome di questo computer</span>
+        <input id="set-name" maxlength="64">
+      </label>
+      <div class="field">
+        <span>Cartella per i file ricevuti</span>
+        <div class="row">
+          <code id="set-dir" class="path"></code>
+          <button class="btn small ghost" id="set-dir-btn">Cambia…</button>
+        </div>
+      </div>
+      <label class="check">
+        <input type="checkbox" id="set-auto">
+        <span>Accetta i file senza chiedere conferma</span>
+      </label>
+      <div class="about" id="about"></div>
+      <div class="dialog-actions">
+        <button class="btn ghost" id="set-cancel">Annulla</button>
+        <button class="btn" id="set-save">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+</body>
+</html>

@@ -1,0 +1,539 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"nitrogo/nitro"
+)
+
+// App is the service the frontend talks to. Its exported methods are
+// callable from JavaScript as "main.App.<Method>".
+type App struct {
+	app *application.App
+	win *application.WebviewWindow
+
+	mu        sync.Mutex
+	cfg       nitro.Config
+	disc      *nitro.Discovery
+	port      int
+	warnings  []string
+	transfers map[string]*transferState
+	order     []string
+}
+
+type transferState struct {
+	view     TransferView
+	cancel   context.CancelFunc // outgoing only
+	answer   chan bool          // incoming, while waiting for the user
+	lastEmit time.Time
+}
+
+// TransferView is what the frontend shows for a transfer.
+type TransferView struct {
+	ID       string   `json:"id"`
+	Incoming bool     `json:"incoming"`
+	Peer     string   `json:"peer"`
+	Addr     string   `json:"addr"`
+	Items    int      `json:"items"`
+	Size     int64    `json:"size"`
+	Done     int64    `json:"done"`
+	State    string   `json:"state"` // waiting, running, done, error, refused, canceled
+	Error    string   `json:"error,omitempty"`
+	Files    []string `json:"files,omitempty"`
+	Dir      string   `json:"dir,omitempty"` // download folder, for incoming transfers
+	Started  int64    `json:"started"`
+}
+
+type PeerView struct {
+	Key    string `json:"key"`
+	Name   string `json:"name"`
+	OS     string `json:"os"`
+	Addr   string `json:"addr"`
+	Manual string `json:"manual,omitempty"` // the saved address, if added by hand
+	Online bool   `json:"online"`
+	TLS    bool   `json:"tls"`
+}
+
+type InfoView struct {
+	Name        string   `json:"name"`
+	UUID        string   `json:"uuid"`
+	OS          string   `json:"os"`
+	DownloadDir string   `json:"downloadDir"`
+	AutoAccept  bool     `json:"autoAccept"`
+	Port        int      `json:"port"`
+	Addresses   []string `json:"addresses"`
+	Version     string   `json:"version"`
+	Warnings    []string `json:"warnings"`
+}
+
+func NewApp() (*App, error) {
+	cfg, err := nitro.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return &App{cfg: cfg, transfers: map[string]*transferState{}}, nil
+}
+
+// start opens the network side: the transfer port, discovery and announces.
+// Problems are reported as warnings in the UI, not as fatal errors.
+func (a *App) start(ctx context.Context) {
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", nitro.DefaultTransferPort))
+	if err != nil {
+		// Usually NitroShare is open on this computer. Any free port works:
+		// it is announced to the other devices.
+		ln, err = net.Listen("tcp", ":0")
+		if err != nil {
+			a.warn("Impossibile ricevere file: " + err.Error())
+			return
+		}
+		a.warn(fmt.Sprintf("La porta %d è occupata (NitroShare è aperto su questo computer?). Ricevo sulla porta %d.",
+			nitro.DefaultTransferPort, ln.Addr().(*net.TCPAddr).Port))
+	}
+	a.port = ln.Addr().(*net.TCPAddr).Port
+
+	d, err := nitro.NewDiscovery(a.cfg.UUID, a.cfg.Name, a.port, nitro.DefaultBroadcastPort)
+	if err != nil {
+		a.warn("Ricerca dei dispositivi non disponibile: " + err.Error())
+	} else {
+		if d.ListenErr != nil {
+			a.warn("Gli altri dispositivi non verranno trovati automaticamente: " + d.ListenErr.Error())
+		}
+		a.mu.Lock()
+		a.disc = d
+		a.mu.Unlock()
+		go d.Announce(ctx)
+		go a.probeManualPeers(ctx)
+	}
+
+	r := nitro.NewReceiver("")
+	r.Dir = func() string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.cfg.DownloadDir
+	}
+	r.Confirm = a.confirmIncoming
+	r.Progress = func(t nitro.Transfer, done int64) { a.progress(t.ID, done) }
+	r.Finished = func(t nitro.Transfer, files []string, err error) {
+		a.mu.Lock()
+		if _, ok := a.transfers[t.ID]; !ok {
+			// Failed before the header was read: nothing was shown yet.
+			a.mu.Unlock()
+			return
+		}
+		a.mu.Unlock()
+		a.finish(t.ID, files, err)
+	}
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	go r.Serve(ln)
+}
+
+func (a *App) warn(msg string) {
+	a.mu.Lock()
+	a.warnings = append(a.warnings, msg)
+	a.mu.Unlock()
+}
+
+// probeManualPeers pings the devices added by address, so that they learn
+// about this one even when broadcast does not get through.
+func (a *App) probeManualPeers(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		a.mu.Lock()
+		addrs := slices.Clone(a.cfg.ManualPeers)
+		d := a.disc
+		a.mu.Unlock()
+		for _, m := range addrs {
+			if hp, ok := nitro.ParseAddr(m); ok {
+				host, _, _ := net.SplitHostPort(hp)
+				if ip := net.ParseIP(host); ip != nil {
+					d.Probe(ip)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// ---------- methods called from the frontend ----------
+
+func (a *App) Info() InfoView {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return InfoView{
+		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
+		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
+		Port: a.port, Addresses: nitro.LocalIPv4s(), Version: version,
+		Warnings: slices.Clone(a.warnings),
+	}
+}
+
+func (a *App) Peers() []PeerView {
+	a.mu.Lock()
+	d := a.disc
+	manual := slices.Clone(a.cfg.ManualPeers)
+	a.mu.Unlock()
+
+	out := []PeerView{}
+	seen := map[string]int{} // endpoint "ip:port" -> index
+	if d != nil {
+		for _, p := range d.Peers() {
+			seen[p.Endpoint()] = len(out)
+			out = append(out, PeerView{
+				Key: p.UUID, Name: p.Name, OS: p.OS, Addr: p.Endpoint(), Online: true, TLS: p.UsesTLS,
+			})
+		}
+	}
+	for _, m := range manual {
+		hp, ok := nitro.ParseAddr(m)
+		if !ok {
+			continue
+		}
+		if i, ok := seen[hp]; ok {
+			out[i].Manual = m // already discovered: keep it, but allow removal
+			continue
+		}
+		out = append(out, PeerView{Key: "manual:" + m, Name: m, OS: "", Addr: hp, Manual: m})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Online != out[j].Online {
+			return out[i].Online
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+func (a *App) AddManualPeer(addr string) error {
+	hp, ok := nitro.ParseAddr(addr)
+	if !ok {
+		return errors.New("indirizzo non valido: usa per esempio 192.168.1.20 oppure 192.168.1.20:40818")
+	}
+	addr = strings.TrimSpace(addr)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if slices.Contains(a.cfg.ManualPeers, addr) {
+		return nil
+	}
+	a.cfg.ManualPeers = append(a.cfg.ManualPeers, addr)
+	if a.disc != nil {
+		host, _, _ := net.SplitHostPort(hp)
+		if ip := net.ParseIP(host); ip != nil {
+			a.disc.Probe(ip)
+		}
+	}
+	return nitro.SaveConfig(a.cfg)
+}
+
+func (a *App) RemoveManualPeer(addr string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.ManualPeers = slices.DeleteFunc(a.cfg.ManualPeers, func(m string) bool { return m == addr })
+	return nitro.SaveConfig(a.cfg)
+}
+
+// SendPaths starts sending files or folders to a device and returns the
+// transfer id.
+func (a *App) SendPaths(peerKey string, paths []string) (string, error) {
+	if len(paths) == 0 {
+		return "", errors.New("nessun file da inviare")
+	}
+	var target *PeerView
+	for _, p := range a.Peers() {
+		if p.Key == peerKey {
+			target = &p
+			break
+		}
+	}
+	if target == nil {
+		return "", errors.New("il dispositivo non è più disponibile")
+	}
+	if target.TLS {
+		return "", fmt.Errorf("%s usa TLS, che NitroGo non supporta ancora: disattivalo nelle impostazioni di NitroShare", target.Name)
+	}
+	items, total, err := nitro.CollectItems(paths)
+	if err != nil {
+		return "", err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	id := fmt.Sprintf("out%d", time.Now().UnixNano())
+	a.mu.Lock()
+	name := a.cfg.Name
+	a.addLocked(&transferState{cancel: cancel, view: TransferView{
+		ID: id, Peer: target.Name, Addr: target.Addr, Items: len(items), Size: total,
+		State: "running", Started: time.Now().UnixMilli(),
+	}})
+	a.mu.Unlock()
+	a.emit(id, true)
+
+	go func() {
+		defer cancel()
+		err := nitro.Send(ctx, target.Addr, name, items, total, func(done int64) { a.progress(id, done) })
+		a.finish(id, nil, err)
+	}()
+	return id, nil
+}
+
+// ChooseAndSend shows a file (or folder) picker and sends the selection.
+func (a *App) ChooseAndSend(peerKey string, folders bool) (string, error) {
+	d := a.app.Dialog.OpenFile().AttachToWindow(a.win).CanCreateDirectories(false)
+	if folders {
+		d.CanChooseDirectories(true).CanChooseFiles(false).SetTitle("Scegli le cartelle da inviare")
+	} else {
+		d.CanChooseFiles(true).CanChooseDirectories(false).SetTitle("Scegli i file da inviare")
+	}
+	paths, err := d.PromptForMultipleSelection()
+	if err != nil || len(paths) == 0 {
+		return "", nil // closed without choosing
+	}
+	return a.SendPaths(peerKey, paths)
+}
+
+func (a *App) Transfers() []TransferView {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]TransferView, 0, len(a.order))
+	for _, id := range a.order {
+		out = append(out, a.transfers[id].view)
+	}
+	return out
+}
+
+func (a *App) Cancel(id string) {
+	a.mu.Lock()
+	t := a.transfers[id]
+	a.mu.Unlock()
+	if t == nil {
+		return
+	}
+	if t.cancel != nil {
+		t.cancel()
+	}
+	if t.answer != nil {
+		a.Respond(id, false)
+	}
+}
+
+// Respond answers an incoming transfer that is waiting for confirmation.
+func (a *App) Respond(id string, accept bool) {
+	a.mu.Lock()
+	t := a.transfers[id]
+	var ch chan bool
+	if t != nil && t.answer != nil {
+		ch, t.answer = t.answer, nil
+	}
+	a.mu.Unlock()
+	if ch != nil {
+		ch <- accept
+	}
+}
+
+// ClearFinished removes completed and failed transfers from the list.
+func (a *App) ClearFinished() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.order = slices.DeleteFunc(a.order, func(id string) bool {
+		switch a.transfers[id].view.State {
+		case "waiting", "running":
+			return false
+		}
+		delete(a.transfers, id)
+		return true
+	})
+}
+
+func (a *App) SetName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("il nome non può essere vuoto")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.Name = name
+	if a.disc != nil {
+		a.disc.SetName(name)
+	}
+	return nitro.SaveConfig(a.cfg)
+}
+
+func (a *App) SetAutoAccept(on bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.AutoAccept = on
+	return nitro.SaveConfig(a.cfg)
+}
+
+// ChooseDownloadDir lets the user pick the folder for received files.
+func (a *App) ChooseDownloadDir() (string, error) {
+	a.mu.Lock()
+	cur := a.cfg.DownloadDir
+	a.mu.Unlock()
+	dir, err := a.app.Dialog.OpenFile().AttachToWindow(a.win).
+		CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).
+		SetDirectory(cur).SetTitle("Cartella per i file ricevuti").PromptForSingleSelection()
+	if err != nil || dir == "" {
+		return cur, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.DownloadDir = dir
+	return dir, nitro.SaveConfig(a.cfg)
+}
+
+func (a *App) OpenDownloadDir() error {
+	a.mu.Lock()
+	dir := a.cfg.DownloadDir
+	a.mu.Unlock()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return openInFileManager(dir)
+}
+
+// ShowFile opens the folder that contains a received file.
+func (a *App) ShowFile(path string) error {
+	return openInFileManager(filepath.Dir(path))
+}
+
+// ---------- transfer bookkeeping ----------
+
+func (a *App) addLocked(t *transferState) {
+	a.transfers[t.view.ID] = t
+	a.order = append([]string{t.view.ID}, a.order...) // newest first
+}
+
+func (a *App) confirmIncoming(t nitro.Transfer) bool {
+	a.mu.Lock()
+	auto := a.cfg.AutoAccept
+	st := &transferState{view: TransferView{
+		ID: t.ID, Incoming: true, Peer: t.Peer, Addr: t.Addr, Items: t.Items, Size: t.Size,
+		State: "running", Started: time.Now().UnixMilli(), Dir: a.cfg.DownloadDir,
+	}}
+	if !auto {
+		st.view.State = "waiting"
+		st.answer = make(chan bool, 1)
+	}
+	a.addLocked(st)
+	answer := st.answer
+	a.mu.Unlock()
+	a.emit(t.ID, true)
+	if auto {
+		return true
+	}
+
+	a.showWindow()
+	var ok bool
+	select {
+	case ok = <-answer:
+	case <-time.After(2 * time.Minute):
+		a.mu.Lock()
+		st.answer = nil
+		a.mu.Unlock()
+	}
+	a.mu.Lock()
+	if ok {
+		st.view.State = "running"
+	}
+	a.mu.Unlock()
+	a.emit(t.ID, true)
+	return ok
+}
+
+func (a *App) progress(id string, done int64) {
+	a.mu.Lock()
+	t := a.transfers[id]
+	if t != nil {
+		t.view.Done = done
+	}
+	a.mu.Unlock()
+	a.emit(id, false)
+}
+
+func (a *App) finish(id string, files []string, err error) {
+	a.mu.Lock()
+	t := a.transfers[id]
+	if t == nil {
+		a.mu.Unlock()
+		return
+	}
+	t.answer = nil
+	t.view.Files = files
+	var re *nitro.RemoteError
+	switch {
+	case err == nil:
+		t.view.State, t.view.Done = "done", t.view.Size
+	case errors.Is(err, nitro.ErrRefused):
+		t.view.State = "refused"
+	case errors.Is(err, nitro.ErrCanceled):
+		t.view.State = "canceled"
+	case errors.As(err, &re) && re.Message == nitro.ErrRefused.Error():
+		t.view.State, t.view.Error = "refused", "Il destinatario ha rifiutato i file"
+	case errors.As(err, &re) && re.Message == nitro.ErrCanceled.Error():
+		t.view.State, t.view.Error = "canceled", "Annullato dall'altro dispositivo"
+	default:
+		t.view.State, t.view.Error = "error", err.Error()
+	}
+	a.mu.Unlock()
+	a.emit(id, true)
+}
+
+// emit sends a transfer update to the frontend; progress updates are
+// limited to about ten per second per transfer.
+func (a *App) emit(id string, force bool) {
+	a.mu.Lock()
+	t := a.transfers[id]
+	if t == nil || (!force && time.Since(t.lastEmit) < 100*time.Millisecond) {
+		a.mu.Unlock()
+		return
+	}
+	t.lastEmit = time.Now()
+	v := t.view
+	a.mu.Unlock()
+	if a.app != nil {
+		a.app.Event.Emit("transfer", v)
+	}
+}
+
+func (a *App) showWindow() {
+	if a.win == nil {
+		return
+	}
+	a.win.Show()
+	a.win.UnMinimise()
+	a.win.Focus()
+}
+
+func openInFileManager(dir string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", dir)
+	case "windows":
+		cmd = exec.Command("explorer", dir)
+	default:
+		cmd = exec.Command("xdg-open", dir)
+	}
+	return cmd.Start()
+}

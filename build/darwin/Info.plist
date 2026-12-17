@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleName</key>
+    <string>NitroGo</string>
+    <key>CFBundleDisplayName</key>
+    <string>NitroGo</string>
+    <key>CFBundleExecutable</key>
+    <string>NitroGo</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.simonxkodo.nitrogo</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleIconFile</key>
+    <string>icons</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <!-- Shown by macOS when asking for the Local Network permission, needed
+         to find other devices and to send and receive files. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>NitroGo usa la rete locale per trovare gli altri computer e scambiare file con loro.</string>
+</dict>
+</plist>

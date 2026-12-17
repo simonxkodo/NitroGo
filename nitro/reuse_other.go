@@ -1,5 +1,5 @@
 //go:build !unix && !windows
 
-package main
+package nitro
 
 func setReuseAddr(fd uintptr) error { return nil }

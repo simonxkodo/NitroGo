@@ -1,52 +1,124 @@
 # NitroGo
 
-Client da riga di comando **compatibile con NitroShare 0.3.x**. Trova i dispositivi
-NitroShare nella rete locale e scambia file con loro, in entrambe le direzioni.
-È un singolo eseguibile, senza Qt e senza altre dipendenze.
+App per inviare file tra computer della stessa rete, **compatibile con NitroShare 0.3.x**.
+Trova i dispositivi NitroShare (e gli altri NitroGo) nella rete locale e scambia file
+con loro, in entrambe le direzioni.
 
-È un prototipo: non ha interfaccia grafica e non supporta TLS.
+Ci sono due versioni, che condividono le stesse impostazioni:
 
-## Uso
+- **NitroGo**, l'app con finestra, per macOS e Windows;
+- **nitrogo**, lo strumento da riga di comando, per macOS, Windows e Linux.
+
+## Scaricare
+
+Gli eseguibili vengono prodotti dalle GitHub Actions:
+
+- **Versioni pubblicate:** pagina *Releases* del repository, create da un tag `vX.Y.Z`.
+- **Ultima build di `main`:** scheda *Actions* → ultima esecuzione di *Build* → *Artifacts*
+  (`macos`, `windows`, `cli`).
+
+### Primo avvio su macOS
+
+L'app non è firmata con un certificato Apple, quindi al primo avvio Gatekeeper la blocca.
+Fai clic destro su **NitroGo.app** → **Apri** → **Apri**. In alternativa, nel Terminale:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/NitroGo.app
+```
+
+Al primo avvio macOS chiede il permesso di accedere alla **rete locale**: va concesso,
+altrimenti NitroGo non vede gli altri dispositivi. Si può cambiare da
+Impostazioni di Sistema → Privacy e sicurezza → Rete locale.
+
+### Primo avvio su Windows
+
+SmartScreen può mostrare "Windows ha protetto il PC": scegli **Ulteriori informazioni** →
+**Esegui comunque**. Quando il firewall lo chiede, consenti l'accesso almeno alle reti
+**private**.
+
+## L'app
+
+- I dispositivi trovati compaiono da soli. Se non compaiono (firewall, router che isola il
+  Wi-Fi) si possono aggiungere **con l'indirizzo IP**.
+- Per inviare, **trascina file o cartelle su un dispositivo** oppure usa "File…" / "Cartella…".
+- Prima di ricevere, NitroGo **chiede conferma**. Dalle impostazioni si può accettare
+  tutto automaticamente.
+- Se chiudi la finestra, NitroGo resta attivo nella barra dei menu (Mac) o nell'area di
+  notifica (Windows) e continua a ricevere. Per uscire usa il menu dell'icona.
+- Se NitroShare è aperto sullo stesso computer, NitroGo riceve su un'altra porta e lo
+  annuncia agli altri dispositivi, quindi funzionano tutti e due.
+
+## La riga di comando
 
 ```bash
 nitrogo receive                         # resta in attesa di file e si fa vedere in rete
-nitrogo peers                           # elenca i dispositivi NitroShare trovati
+nitrogo peers                           # elenca i dispositivi trovati
 nitrogo send -to "PC-Ufficio" foto.jpg Documenti/
 nitrogo send -to 192.168.1.20 file.zip  # per indirizzo, anche se il broadcast è bloccato
+nitrogo id                              # nome, id e dove sono le impostazioni
 ```
 
-Opzioni utili:
-
-- `-name "Mac di Simon"`: il nome con cui il dispositivo compare agli altri (viene salvato).
-- `receive -dir PERCORSO`: dove salvare i file (predefinito: `~/Downloads/NitroShare`).
-- `receive -port N`: la porta TCP (predefinita: 40818, la stessa di NitroShare).
+Opzioni utili: `-name "Mac di Simon"` (il nome mostrato agli altri, viene salvato),
+`receive -dir PERCORSO`, `receive -port N`.
 
 ## Differenze rispetto a NitroShare 0.3.4
 
-| Problema in NitroShare 0.3.4 | nitrogo |
+| Problema in NitroShare 0.3.4 | NitroGo |
 |---|---|
-| Se il broadcast UDP è bloccato i dispositivi non si vedono, e non c'è un piano B | `send -to IP` funziona anche senza broadcast |
+| Se il broadcast UDP è bloccato i dispositivi non si vedono, e non c'è un piano B | Si possono aggiungere con l'indirizzo IP |
 | File dal Mac con `: ? * " < > \|` nel nome, o che finiscono con un punto o uno spazio, falliscono su Windows | I nomi vengono resi validi su Windows (`Note: bozza.txt` diventa `Note_ bozza.txt`) |
 | Il nome ricevuto non viene controllato: `../../file` scrive fuori dalla cartella di download | Viene rifiutato con un errore |
-| Un trasferimento interrotto lascia file troncati col nome vero | Si scrive su un file `.nitrogo-part` che viene rinominato solo a trasferimento completato |
+| Un trasferimento interrotto lascia file troncati col nome vero | Si scrive su un file nascosto `.nitrogo-part` che viene rinominato solo a trasferimento completato |
+| Riceve tutto senza chiedere | Chiede conferma (disattivabile) |
 | Le date di modifica vanno perse | Vengono conservate |
+
+Non ancora supportato: **TLS**. Un dispositivo NitroShare con TLS attivo viene segnalato,
+ma per scambiare file con lui bisogna disattivare TLS nelle sue impostazioni.
+
+## Struttura
+
+```
+nitro/          protocollo NitroShare 0.3, ricerca dei dispositivi, impostazioni (con i test)
+cmd/nitrogo/    lo strumento da riga di comando
+main.go, app.go l'app (Wails v3): finestra, icona nella barra, drag & drop
+frontend/       l'interfaccia (HTML, CSS e JavaScript, senza passaggi di build)
+build/          icone e Info.plist per macOS
+.github/        compilazione per macOS e Windows, e pubblicazione delle release
+```
 
 ## Compilare
 
+Serve Go 1.26 o successivo.
+
 ```bash
-go test ./...
-GOOS=darwin  GOARCH=arm64 go build -o dist/nitrogo-darwin-arm64 .
-GOOS=windows GOARCH=amd64 go build -o dist/nitrogo-windows-amd64.exe .
+go test ./nitro/...                          # i test del protocollo
+go build -o nitrogo ./cmd/nitrogo            # la riga di comando, su qualunque sistema
 ```
+
+L'app si compila sul sistema di destinazione: sul Mac basta `go build .`. Su Linux servono
+`libgtk-4-dev` e `libwebkitgtk-6.0-dev`. L'`.exe` per Windows si può compilare anche da
+Mac o Linux:
+
+```bash
+GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o NitroGo.exe .
+```
+
+Per un `.app` completo, con icona e permesso "Rete locale", vedi i passi del job `macos` in
+`.github/workflows/build.yml`.
+
+### Pubblicare una versione
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Le Actions compilano tutto e creano la release con i file allegati.
 
 ## Rete
 
 - UDP **40816**: ricerca dei dispositivi (broadcast ogni 5 secondi)
 - TCP **40818**: trasferimento
-
-Su Windows, al primo avvio di `receive`, consenti l'accesso quando il firewall lo chiede,
-almeno per le reti **private**. Su macOS concedi il permesso "Rete locale" al Terminale,
-o all'app da cui lanci nitrogo.
 
 ## Protocollo (NitroShare 0.3.x)
 

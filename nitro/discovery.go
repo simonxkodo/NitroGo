@@ -1,4 +1,4 @@
-package main
+package nitro
 
 // Device discovery compatible with NitroShare 0.3.x.
 //
@@ -14,18 +14,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"runtime"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
 const (
-	defaultBroadcastPort = 40816
-	defaultTransferPort  = 40818
+	DefaultBroadcastPort = 40816
+	DefaultTransferPort  = 40818
 	announceInterval     = 5 * time.Second
 	peerTimeout          = 30 * time.Second
 )
@@ -60,7 +61,8 @@ func (p Peer) Endpoint() string {
 	return net.JoinHostPort(p.Addr.String(), fmt.Sprint(p.Port))
 }
 
-func osName() string {
+// OSName is the operating system name used by NitroShare.
+func OSName() string {
 	switch runtime.GOOS {
 	case "windows":
 		return "windows"
@@ -75,31 +77,34 @@ func osName() string {
 }
 
 type Discovery struct {
-	self          Identity
-	transferPort  int
 	broadcastPort int
 	conn          *net.UDPConn
+	// ListenErr is set when the broadcast port could not be bound: pings are
+	// still sent, but other devices are not seen.
+	ListenErr error
 
-	mu    sync.Mutex
-	peers map[string]Peer
+	mu           sync.Mutex
+	uuid, name   string
+	transferPort int
+	peers        map[string]Peer
 }
 
-// NewDiscovery binds the broadcast port. If it is already taken (for example
-// by NitroShare itself running on the same machine) it falls back to a random
-// port: pings can still be sent, but no peers will be seen.
-func NewDiscovery(self Identity, transferPort, broadcastPort int) (*Discovery, error) {
-	d := &Discovery{self: self, transferPort: transferPort, broadcastPort: broadcastPort, peers: map[string]Peer{}}
+// NewDiscovery binds the broadcast port, shared with other programs (such as
+// NitroShare itself) like Qt's ShareAddress. If that fails it falls back to a
+// random port and records the error in ListenErr.
+func NewDiscovery(uuid, name string, transferPort, broadcastPort int) (*Discovery, error) {
+	d := &Discovery{uuid: uuid, name: name, transferPort: transferPort, broadcastPort: broadcastPort, peers: map[string]Peer{}}
 	conn, err := listenShared(broadcastPort)
 	if err != nil {
-		log.Printf("warning: cannot listen on UDP port %d (%v); peers will not be discovered", broadcastPort, err)
-		conn, err = net.ListenUDP("udp4", &net.UDPAddr{})
-		if err != nil {
+		d.ListenErr = fmt.Errorf("cannot listen on UDP port %d: %w", broadcastPort, err)
+		if conn, err = net.ListenUDP("udp4", &net.UDPAddr{}); err != nil {
 			return nil, err
 		}
-	} else {
-		go d.listen()
+		d.conn = conn
+		return d, nil
 	}
 	d.conn = conn
+	go d.listen()
 	return d, nil
 }
 
@@ -120,40 +125,50 @@ func listenShared(port int) (*net.UDPConn, error) {
 
 func (d *Discovery) Close() error { return d.conn.Close() }
 
-// Announce sends pings until stop is closed.
-func (d *Discovery) Announce(stop <-chan struct{}) {
+// SetName changes the name announced from the next ping on.
+func (d *Discovery) SetName(name string) {
+	d.mu.Lock()
+	d.name = name
+	d.mu.Unlock()
+}
+
+// Announce sends pings until ctx is done.
+func (d *Discovery) Announce(ctx context.Context) {
 	t := time.NewTicker(announceInterval)
 	defer t.Stop()
 	for {
 		d.sendPing()
 		select {
-		case <-stop:
+		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
 	}
 }
 
-func (d *Discovery) sendPing() {
+func (d *Discovery) pingData() []byte {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	data, _ := json.Marshal(outgoingPing{
-		UUID:            d.self.UUID,
-		Name:            d.self.Name,
-		OperatingSystem: osName(),
+		UUID:            d.uuid,
+		Name:            d.name,
+		OperatingSystem: OSName(),
 		Port:            itoa(int64(d.transferPort)),
 	})
+	return data
+}
+
+func (d *Discovery) sendPing() {
+	data := d.pingData()
 	for _, b := range broadcastAddrs() {
 		_, _ = d.conn.WriteToUDP(data, &net.UDPAddr{IP: b, Port: d.broadcastPort})
 	}
 }
 
-// Probe sends a ping straight to one address. Useful when broadcast is
-// blocked but the other side's IP is known.
+// Probe sends a ping straight to one address: the device there learns about
+// us even when broadcast is blocked.
 func (d *Discovery) Probe(ip net.IP) {
-	data, _ := json.Marshal(outgoingPing{
-		UUID: d.self.UUID, Name: d.self.Name, OperatingSystem: osName(),
-		Port: itoa(int64(d.transferPort)),
-	})
-	_, _ = d.conn.WriteToUDP(data, &net.UDPAddr{IP: ip, Port: d.broadcastPort})
+	_, _ = d.conn.WriteToUDP(d.pingData(), &net.UDPAddr{IP: ip, Port: d.broadcastPort})
 }
 
 func (d *Discovery) listen() {
@@ -167,17 +182,16 @@ func (d *Discovery) listen() {
 			continue
 		}
 		var p ping
-		if json.Unmarshal(buf[:n], &p) != nil || p.UUID == "" || p.UUID == d.self.UUID {
-			continue
-		}
-		if p.Port <= 0 || p.Port >= 65536 {
+		if json.Unmarshal(buf[:n], &p) != nil || p.UUID == "" || p.Port <= 0 || p.Port >= 65536 {
 			continue
 		}
 		d.mu.Lock()
-		d.peers[p.UUID] = Peer{
-			UUID: p.UUID, Name: p.Name, OS: p.OperatingSystem,
-			Addr: from.IP, Port: int(p.Port), UsesTLS: p.UsesTLS,
-			LastSeen: time.Now(),
+		if p.UUID != d.uuid {
+			d.peers[p.UUID] = Peer{
+				UUID: p.UUID, Name: p.Name, OS: p.OperatingSystem,
+				Addr: from.IP, Port: int(p.Port), UsesTLS: p.UsesTLS,
+				LastSeen: time.Now(),
+			}
 		}
 		d.mu.Unlock()
 	}
@@ -234,4 +248,33 @@ func broadcastAddrs() []net.IP {
 	}
 	add(net.IPv4bcast)
 	return out
+}
+
+// LocalIPv4s lists this machine's non-loopback IPv4 addresses.
+func LocalIPv4s() []string {
+	var out []string
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if ipn, ok := a.(*net.IPNet); ok && !ipn.IP.IsLoopback() && ipn.IP.To4() != nil {
+			out = append(out, ipn.IP.String())
+		}
+	}
+	return out
+}
+
+// ParseAddr accepts "ip", "ip:port" or "host:port" and returns "host:port",
+// using the NitroShare transfer port when none is given. It reports false for
+// anything else, such as a plain device name.
+func ParseAddr(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if host, port, err := net.SplitHostPort(s); err == nil && host != "" {
+		if n, err := strconv.Atoi(port); err == nil && n > 0 && n < 65536 {
+			return net.JoinHostPort(host, port), true
+		}
+		return "", false
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		return net.JoinHostPort(ip.String(), strconv.Itoa(DefaultTransferPort)), true
+	}
+	return "", false
 }

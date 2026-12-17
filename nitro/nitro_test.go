@@ -1,10 +1,12 @@
-package main
+package nitro
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"io"
-	"log"
+	"errors"
+	"time"
+
 	"net"
 	"os"
 	"path/filepath"
@@ -113,7 +115,6 @@ func startReceiver(t *testing.T, dir string, windows bool) string {
 	t.Cleanup(func() { ln.Close() })
 	r := NewReceiver(dir)
 	r.WindowsNames = windows
-	r.Log = log.New(io.Discard, "", 0)
 	go r.Serve(ln)
 	return ln.Addr().String()
 }
@@ -133,11 +134,11 @@ func TestSendReceiveTree(t *testing.T) {
 	dst := t.TempDir()
 	addr := startReceiver(t, dst, true) // apply Windows rules, as on a Windows receiver
 
-	items, total, err := collectItems([]string{tree, single})
+	items, total, err := CollectItems([]string{tree, single})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Send(addr, "test-mac", items, total); err != nil {
+	if err := Send(context.Background(), addr, "test-mac", items, total, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,7 +168,7 @@ func TestSendReceiveTree(t *testing.T) {
 	}
 
 	// Sending again must not overwrite: the copy gets a new name.
-	if err := Send(addr, "test-mac", items, total); err != nil {
+	if err := Send(context.Background(), addr, "test-mac", items, total, nil); err != nil {
 		t.Fatal(err)
 	}
 	check("single (1).txt", []byte("solo"))
@@ -212,9 +213,117 @@ func TestSenderReportsReceiverError(t *testing.T) {
 	src := t.TempDir()
 	os.MkdirAll(filepath.Join(src, "Blocco"), 0o755)
 	os.WriteFile(filepath.Join(src, "Blocco", "a.txt"), []byte("a"), 0o644)
-	items, total, _ := collectItems([]string{filepath.Join(src, "Blocco")})
-	err := Send(addr, "t", items, total)
+	items, total, _ := CollectItems([]string{filepath.Join(src, "Blocco")})
+	err := Send(context.Background(), addr, "t", items, total, nil)
 	if err == nil || !strings.Contains(err.Error(), "reported") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// A receiver whose user refuses gets nothing written, and the sender is told.
+func TestRefusedTransfer(t *testing.T) {
+	dst := t.TempDir()
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	r := NewReceiver(dst)
+	var asked Transfer
+	r.Confirm = func(tr Transfer) bool { asked = tr; return false }
+	finished := make(chan error, 1)
+	r.Finished = func(_ Transfer, _ []string, err error) { finished <- err }
+	go r.Serve(ln)
+
+	src := t.TempDir()
+	f := filepath.Join(src, "a.txt")
+	os.WriteFile(f, []byte("hello"), 0o644)
+	items, total, _ := CollectItems([]string{f})
+	err := Send(context.Background(), ln.Addr().String(), "Mac", items, total, nil)
+	var re *RemoteError
+	if !errors.As(err, &re) || re.Message != ErrRefused.Error() {
+		t.Fatalf("sender got %v", err)
+	}
+	if asked.Peer != "Mac" || asked.Items != 1 || asked.Size != 5 {
+		t.Fatalf("confirm got %+v", asked)
+	}
+	if err := <-finished; !errors.Is(err, ErrRefused) {
+		t.Fatalf("receiver finished with %v", err)
+	}
+	if entries, _ := os.ReadDir(dst); len(entries) != 0 {
+		t.Fatalf("files written after refusal: %v", entries)
+	}
+}
+
+// Canceling a send stops it, tells the receiver and leaves no partial file.
+func TestCancelSend(t *testing.T) {
+	dst := t.TempDir()
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	r := NewReceiver(dst)
+	finished := make(chan error, 1)
+	r.Finished = func(_ Transfer, _ []string, err error) { finished <- err }
+	go r.Serve(ln)
+
+	src := t.TempDir()
+	big := filepath.Join(src, "big.bin")
+	os.WriteFile(big, make([]byte, 64<<20), 0o644)
+	items, total, _ := CollectItems([]string{big})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var once bool
+	err := Send(ctx, ln.Addr().String(), "Mac", items, total, func(done int64) {
+		if done > 1<<20 && !once {
+			once = true
+			cancel()
+		}
+	})
+	if !errors.Is(err, ErrCanceled) {
+		t.Fatalf("got %v", err)
+	}
+	select {
+	case err := <-finished:
+		if err == nil {
+			t.Fatal("receiver reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("receiver did not notice the cancel")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if entries, _ := os.ReadDir(dst); len(entries) != 0 {
+		t.Fatalf("partial files left: %v", entries)
+	}
+}
+
+func TestParseAddr(t *testing.T) {
+	cases := map[string]string{
+		"192.168.1.20":       "192.168.1.20:40818",
+		" 192.168.1.20:5000": "192.168.1.20:5000",
+		"pc.local:40818":     "pc.local:40818",
+		"fe80::1":            "[fe80::1]:40818",
+	}
+	for in, want := range cases {
+		if got, ok := ParseAddr(in); !ok || got != want {
+			t.Errorf("ParseAddr(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, bad := range []string{"PC-Ufficio", "1.2.3.4:0", "1.2.3.4:99999", ":40818", ""} {
+		if got, ok := ParseAddr(bad); ok {
+			t.Errorf("ParseAddr(%q) = %q, want failure", bad, got)
+		}
+	}
+}
+
+func TestConfigRoundTrip(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	c, err := LoadConfig()
+	if err != nil || c.UUID == "" || c.Name == "" || c.DownloadDir == "" {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	c.Name, c.AutoAccept, c.ManualPeers = "Mac di prova", true, []string{"10.0.0.5"}
+	if err := SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	c2, err := LoadConfig()
+	if err != nil || c2.UUID != c.UUID || c2.Name != "Mac di prova" || !c2.AutoAccept || len(c2.ManualPeers) != 1 {
+		t.Fatalf("reloaded %+v %v", c2, err)
 	}
 }
