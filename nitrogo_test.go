@@ -1,0 +1,220 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestPacketRoundTrip(t *testing.T) {
+	var buf bytes.Buffer
+	if err := writePacket(&buf, packetBinary, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	// 4 bytes LE length (6 = type + 5), 1 byte type, payload
+	want := []byte{6, 0, 0, 0, 3, 'h', 'e', 'l', 'l', 'o'}
+	if !bytes.Equal(buf.Bytes(), want) {
+		t.Fatalf("wire bytes = %v, want %v", buf.Bytes(), want)
+	}
+	p, err := readPacket(&buf)
+	if err != nil || p.Type != packetBinary || string(p.Data) != "hello" {
+		t.Fatalf("got %+v, %v", p, err)
+	}
+}
+
+func TestRejectsHugePacket(t *testing.T) {
+	r := bytes.NewReader([]byte{0xff, 0xff, 0xff, 0x7f, 2})
+	if _, err := readPacket(r); err == nil {
+		t.Fatal("expected an error")
+	}
+}
+
+// NitroShare 0.3.x reads integers with toString(): they must go out as strings.
+func TestIntegersAreStrings(t *testing.T) {
+	b, _ := json.Marshal(transferHeader{Name: "Mac", Size: itoa(1234), Count: itoa(2)})
+	if string(b) != `{"name":"Mac","size":"1234","count":"2"}` {
+		t.Fatalf("got %s", b)
+	}
+	b, _ = json.Marshal(outgoingPing{UUID: "u", Name: "n", OperatingSystem: "osx", Port: "40818"})
+	if !strings.Contains(string(b), `"port":"40818"`) {
+		t.Fatalf("got %s", b)
+	}
+}
+
+func TestPingFromNitroShare(t *testing.T) {
+	raw := `{"name":"PC-Ufficio","operating_system":"windows","port":"40818","uses_tls":false,"uuid":"{1b4e28ba-2fa1-11d2-883f-0016d3cca427}"}`
+	var p ping
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Port != 40818 || p.Name != "PC-Ufficio" || p.OperatingSystem != "windows" {
+		t.Fatalf("got %+v", p)
+	}
+	// numeric ports are accepted too
+	if err := json.Unmarshal([]byte(`{"uuid":"x","port":40818}`), &p); err != nil || p.Port != 40818 {
+		t.Fatalf("numeric port: %+v %v", p, err)
+	}
+}
+
+func TestSafeRelPath(t *testing.T) {
+	ok := []struct {
+		in      string
+		windows bool
+		want    string
+	}{
+		{"photo.jpg", false, "photo.jpg"},
+		{"Album/2024/photo.jpg", false, filepath.Join("Album", "2024", "photo.jpg")},
+		{"Note: bozza?.txt", true, "Note_ bozza_.txt"},
+		{"Note: bozza?.txt", false, "Note: bozza?.txt"},
+		{"fine.", true, "fine"},
+		{"CON.txt", true, "_CON.txt"},
+		{"Dir\\file.txt", false, filepath.Join("Dir", "file.txt")},
+		{"./a//b", false, filepath.Join("a", "b")},
+		{"Caffè.txt", true, "Caffè.txt"},
+	}
+	for _, c := range ok {
+		got, err := safeRelPath(c.in, c.windows)
+		if err != nil || got != c.want {
+			t.Errorf("safeRelPath(%q, %v) = %q, %v; want %q", c.in, c.windows, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"", "/etc/passwd", "../evil", "a/../../evil", "C:/Windows/x", "..\\evil", "...", "a/ ."} {
+		if got, err := safeRelPath(bad, true); err == nil {
+			t.Errorf("safeRelPath(%q) = %q, want an error", bad, got)
+		}
+	}
+}
+
+func TestUniquePath(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.txt")
+	if uniquePath(p) != p {
+		t.Fatal("free name should be kept")
+	}
+	os.WriteFile(p, nil, 0o644)
+	if got := uniquePath(p); got != filepath.Join(dir, "a (1).txt") {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func startReceiver(t *testing.T, dir string, windows bool) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	r := NewReceiver(dir)
+	r.WindowsNames = windows
+	r.Log = log.New(io.Discard, "", 0)
+	go r.Serve(ln)
+	return ln.Addr().String()
+}
+
+func TestSendReceiveTree(t *testing.T) {
+	src := t.TempDir()
+	tree := filepath.Join(src, "Vacanze")
+	os.MkdirAll(filepath.Join(tree, "giorno 1"), 0o755)
+	os.MkdirAll(filepath.Join(tree, "vuota"), 0o755)
+	big := bytes.Repeat([]byte("nitroshare!"), 50_000) // ~550 KB, several chunks
+	os.WriteFile(filepath.Join(tree, "giorno 1", "foto.raw"), big, 0o644)
+	os.WriteFile(filepath.Join(tree, "Note: da fare.txt"), []byte("ciao"), 0o644)
+	os.WriteFile(filepath.Join(tree, "zero.txt"), nil, 0o644)
+	single := filepath.Join(src, "single.txt")
+	os.WriteFile(single, []byte("solo"), 0o644)
+
+	dst := t.TempDir()
+	addr := startReceiver(t, dst, true) // apply Windows rules, as on a Windows receiver
+
+	items, total, err := collectItems([]string{tree, single})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Send(addr, "test-mac", items, total); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(rel string, want []byte) {
+		t.Helper()
+		got, err := os.ReadFile(filepath.Join(dst, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("%s: content differs (%d vs %d bytes)", rel, len(got), len(want))
+		}
+	}
+	check(filepath.Join("Vacanze", "giorno 1", "foto.raw"), big)
+	check(filepath.Join("Vacanze", "Note_ da fare.txt"), []byte("ciao"))
+	check(filepath.Join("Vacanze", "zero.txt"), nil)
+	check("single.txt", []byte("solo"))
+	if fi, _ := os.Stat(filepath.Join(dst, "single.txt")); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644 {
+		t.Fatalf("received file mode = %v, want 0644", fi.Mode().Perm())
+	}
+	if fi, err := os.Stat(filepath.Join(dst, "Vacanze", "vuota")); err != nil || !fi.IsDir() {
+		t.Fatal("empty directory not created")
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(dst, "Vacanze", ".*nitrogo-part"))
+	if len(leftovers) > 0 {
+		t.Fatalf("temporary files left: %v", leftovers)
+	}
+
+	// Sending again must not overwrite: the copy gets a new name.
+	if err := Send(addr, "test-mac", items, total); err != nil {
+		t.Fatal(err)
+	}
+	check("single (1).txt", []byte("solo"))
+}
+
+// A hostile sender trying to escape the download directory gets an error
+// packet and nothing is written outside.
+func TestPathTraversalRefused(t *testing.T) {
+	base := t.TempDir()
+	dst := filepath.Join(base, "downloads")
+	addr := startReceiver(t, dst, false)
+
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	writeJSONPacket(c, transferHeader{Name: "evil", Size: "4", Count: "1"})
+	writeJSONPacket(c, itemHeader{Name: "../pwned.txt", Created: "0", LastModified: "0", LastRead: "0", Size: "4"})
+	writePacket(c, packetBinary, []byte("evil"))
+
+	p, err := readPacket(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Type != packetError || !strings.Contains(string(p.Data), "escapes") {
+		t.Fatalf("got packet %d %q", p.Type, p.Data)
+	}
+	if _, err := os.Stat(filepath.Join(base, "pwned.txt")); err == nil {
+		t.Fatal("file written outside the download directory")
+	}
+}
+
+// If the receiver refuses (here: a file it cannot create), the sender reports
+// the receiver's message, not a generic network error.
+func TestSenderReportsReceiverError(t *testing.T) {
+	dst := t.TempDir()
+	// A regular file where the receiver needs a directory.
+	os.WriteFile(filepath.Join(dst, "Blocco"), []byte("x"), 0o644)
+	addr := startReceiver(t, dst, false)
+
+	src := t.TempDir()
+	os.MkdirAll(filepath.Join(src, "Blocco"), 0o755)
+	os.WriteFile(filepath.Join(src, "Blocco", "a.txt"), []byte("a"), 0o644)
+	items, total, _ := collectItems([]string{filepath.Join(src, "Blocco")})
+	err := Send(addr, "t", items, total)
+	if err == nil || !strings.Contains(err.Error(), "reported") {
+		t.Fatalf("got %v", err)
+	}
+}
