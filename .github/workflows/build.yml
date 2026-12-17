@@ -132,12 +132,83 @@ jobs:
           done
           iconutil -c icns $ICONSET -o $APP/Contents/Resources/icons.icns
 
-          # Ad-hoc signature: required on Apple Silicon. Not notarized, so
-          # the first launch needs right-click > Open (see README).
-          codesign --force --deep --sign - $APP
-          codesign --verify --verbose $APP
+      # Signing and notarization use these repository secrets (see README):
+      #   MACOS_CERTIFICATE           "Developer ID Application" certificate, .p12, base64
+      #   MACOS_CERTIFICATE_PASSWORD  its password
+      #   NOTARY_KEY                  App Store Connect API key, .p8, base64
+      #   NOTARY_KEY_ID, NOTARY_ISSUER_ID
+      # Without them the app gets an ad-hoc signature only, and Gatekeeper
+      # asks the user to allow it in System Settings on first launch.
+      - name: Sign
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          APP=out/NitroGo.app
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "::warning::No signing certificate configured: ad-hoc signature only, the app is not notarized."
+            codesign --force --sign - $APP
+            codesign --verify --verbose $APP
+            exit 0
+          fi
 
-          (cd out && ditto -c -k --keepParent NitroGo.app NitroGo-$VERSION-macos-universal.zip)
+          # Temporary keychain holding the Developer ID certificate.
+          KEYCHAIN=$RUNNER_TEMP/signing.keychain-db
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::The certificate is not a 'Developer ID Application' certificate."
+            security find-identity -v -p codesigning "$KEYCHAIN"
+            exit 1
+          fi
+          echo "Signing as: $IDENTITY"
+          # Hardened runtime and secure timestamp are required for notarization.
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" $APP
+          codesign --verify --strict --verbose=2 $APP
+          echo "SIGNED=1" >> "$GITHUB_ENV"
+
+      - name: Notarize
+        if: env.SIGNED == '1'
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$NOTARY_KEY" ] || [ -z "$NOTARY_KEY_ID" ] || [ -z "$NOTARY_ISSUER_ID" ]; then
+            echo "::warning::Signed with Developer ID but not notarized: NOTARY_KEY, NOTARY_KEY_ID or NOTARY_ISSUER_ID is missing."
+            exit 0
+          fi
+          KEY=$RUNNER_TEMP/notary_key.p8
+          printf '%s' "$NOTARY_KEY" | base64 --decode > "$KEY"
+          ditto -c -k --keepParent out/NitroGo.app out/notarize.zip
+          xcrun notarytool submit out/notarize.zip --key "$KEY" --key-id "$NOTARY_KEY_ID" \
+            --issuer "$NOTARY_ISSUER_ID" --wait --timeout 30m --output-format json | tee out/notary.json
+          rm -f out/notarize.zip
+          STATUS=$(plutil -extract status raw -o - out/notary.json 2>/dev/null || python3 -c 'import json;print(json.load(open("out/notary.json"))["status"])')
+          if [ "$STATUS" != "Accepted" ]; then
+            ID=$(python3 -c 'import json;print(json.load(open("out/notary.json"))["id"])')
+            echo "::error::Notarization status: $STATUS"
+            xcrun notarytool log "$ID" --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+            rm -f "$KEY"
+            exit 1
+          fi
+          rm -f "$KEY"
+          # Attach the notarization ticket so the app opens even offline.
+          xcrun stapler staple out/NitroGo.app
+          xcrun stapler validate out/NitroGo.app
+          spctl --assess --type execute --verbose=4 out/NitroGo.app
+
+      - name: Zip
+        run: (cd out && ditto -c -k --keepParent NitroGo.app NitroGo-$VERSION-macos-universal.zip)
       - uses: actions/upload-artifact@v7
         with:
           name: macos

@@ -114,6 +114,22 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o NitroGo.exe .
 Per un `.app` completo, con icona e permesso "Rete locale", vedi i passi del job `macos` in
 `.github/workflows/build.yml`.
 
+### Firma e notarizzazione per macOS
+
+Il job `macos` firma l'app con un certificato **Developer ID Application** e la fa
+notarizzare da Apple se nel repository ci sono questi *secrets*
+(Settings → Secrets and variables → Actions):
+
+| Secret | Contenuto |
+|---|---|
+| `MACOS_CERTIFICATE` | il certificato Developer ID Application esportato in `.p12`, codificato in base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | la password scelta esportando il `.p12` |
+| `NOTARY_KEY` | la chiave API di App Store Connect (`.p8`), codificata in base64 |
+| `NOTARY_KEY_ID` | il Key ID della chiave |
+| `NOTARY_ISSUER_ID` | l'Issuer ID di App Store Connect |
+
+Senza i secrets l'app riceve solo la firma ad hoc e al primo avvio va sbloccata a mano.
+
 ### Pubblicare una versione
 
 ```bash
