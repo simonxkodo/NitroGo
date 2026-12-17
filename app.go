@@ -28,9 +28,11 @@ type App struct {
 
 	mu        sync.Mutex
 	cfg       nitro.Config
+	lang      string // resolved UI language
 	disc      *nitro.Discovery
 	port      int
-	warnings  []string
+	warnings  []warning
+	onLang    func() // refreshes texts outside the window (tray menu)
 	transfers map[string]*transferState
 	order     []string
 }
@@ -68,7 +70,15 @@ type PeerView struct {
 	TLS    bool   `json:"tls"`
 }
 
+type warning struct {
+	key  string
+	args []any
+}
+
 type InfoView struct {
+	Lang        string   `json:"lang"`     // language in use
+	Language    string   `json:"language"` // setting: "" = automatic
+	System      string   `json:"system"`   // language "automatic" resolves to
 	Name        string   `json:"name"`
 	UUID        string   `json:"uuid"`
 	OS          string   `json:"os"`
@@ -85,7 +95,15 @@ func NewApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{cfg: cfg, transfers: map[string]*transferState{}}, nil
+	return &App{cfg: cfg, lang: resolveLanguage(cfg.Language), transfers: map[string]*transferState{}}, nil
+}
+
+// t returns a text in the current UI language.
+func (a *App) t(key string, args ...any) string {
+	a.mu.Lock()
+	lang := a.lang
+	a.mu.Unlock()
+	return message(lang, key, args...)
 }
 
 // start opens the network side: the transfer port, discovery and announces.
@@ -97,20 +115,19 @@ func (a *App) start(ctx context.Context) {
 		// it is announced to the other devices.
 		ln, err = net.Listen("tcp", ":0")
 		if err != nil {
-			a.warn("Impossibile ricevere file: " + err.Error())
+			a.warn("warn.cannotReceive", err.Error())
 			return
 		}
-		a.warn(fmt.Sprintf("La porta %d è occupata (NitroShare è aperto su questo computer?). Ricevo sulla porta %d.",
-			nitro.DefaultTransferPort, ln.Addr().(*net.TCPAddr).Port))
+		a.warn("warn.portBusy", nitro.DefaultTransferPort, ln.Addr().(*net.TCPAddr).Port)
 	}
 	a.port = ln.Addr().(*net.TCPAddr).Port
 
 	d, err := nitro.NewDiscovery(a.cfg.UUID, a.cfg.Name, a.port, nitro.DefaultBroadcastPort)
 	if err != nil {
-		a.warn("Ricerca dei dispositivi non disponibile: " + err.Error())
+		a.warn("warn.noDiscovery", err.Error())
 	} else {
 		if d.ListenErr != nil {
-			a.warn("Gli altri dispositivi non verranno trovati automaticamente: " + d.ListenErr.Error())
+			a.warn("warn.noListen", d.ListenErr.Error())
 		}
 		a.mu.Lock()
 		a.disc = d
@@ -144,9 +161,9 @@ func (a *App) start(ctx context.Context) {
 	go r.Serve(ln)
 }
 
-func (a *App) warn(msg string) {
+func (a *App) warn(key string, args ...any) {
 	a.mu.Lock()
-	a.warnings = append(a.warnings, msg)
+	a.warnings = append(a.warnings, warning{key, args})
 	a.mu.Unlock()
 }
 
@@ -181,11 +198,16 @@ func (a *App) probeManualPeers(ctx context.Context) {
 func (a *App) Info() InfoView {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	warnings := make([]string, 0, len(a.warnings))
+	for _, w := range a.warnings {
+		warnings = append(warnings, message(a.lang, w.key, w.args...))
+	}
 	return InfoView{
+		Lang: a.lang, Language: a.cfg.Language, System: resolveLanguage(""),
 		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
 		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
 		Port: a.port, Addresses: nitro.LocalIPv4s(), Version: version,
-		Warnings: slices.Clone(a.warnings),
+		Warnings: warnings,
 	}
 }
 
@@ -228,7 +250,7 @@ func (a *App) Peers() []PeerView {
 func (a *App) AddManualPeer(addr string) error {
 	hp, ok := nitro.ParseAddr(addr)
 	if !ok {
-		return errors.New("indirizzo non valido: usa per esempio 192.168.1.20 oppure 192.168.1.20:40818")
+		return errors.New(a.t("err.badAddress"))
 	}
 	addr = strings.TrimSpace(addr)
 	a.mu.Lock()
@@ -257,7 +279,7 @@ func (a *App) RemoveManualPeer(addr string) error {
 // transfer id.
 func (a *App) SendPaths(peerKey string, paths []string) (string, error) {
 	if len(paths) == 0 {
-		return "", errors.New("nessun file da inviare")
+		return "", errors.New(a.t("err.nothingToSend"))
 	}
 	var target *PeerView
 	for _, p := range a.Peers() {
@@ -267,10 +289,10 @@ func (a *App) SendPaths(peerKey string, paths []string) (string, error) {
 		}
 	}
 	if target == nil {
-		return "", errors.New("il dispositivo non è più disponibile")
+		return "", errors.New(a.t("err.peerGone"))
 	}
 	if target.TLS {
-		return "", fmt.Errorf("%s usa TLS, che NitroGo non supporta ancora: disattivalo nelle impostazioni di NitroShare", target.Name)
+		return "", errors.New(a.t("err.peerTLS", target.Name))
 	}
 	items, total, err := nitro.CollectItems(paths)
 	if err != nil {
@@ -300,9 +322,9 @@ func (a *App) SendPaths(peerKey string, paths []string) (string, error) {
 func (a *App) ChooseAndSend(peerKey string, folders bool) (string, error) {
 	d := a.app.Dialog.OpenFile().AttachToWindow(a.win).CanCreateDirectories(false)
 	if folders {
-		d.CanChooseDirectories(true).CanChooseFiles(false).SetTitle("Scegli le cartelle da inviare")
+		d.CanChooseDirectories(true).CanChooseFiles(false).SetTitle(a.t("dlg.chooseFolders"))
 	} else {
-		d.CanChooseFiles(true).CanChooseDirectories(false).SetTitle("Scegli i file da inviare")
+		d.CanChooseFiles(true).CanChooseDirectories(false).SetTitle(a.t("dlg.chooseFiles"))
 	}
 	paths, err := d.PromptForMultipleSelection()
 	if err != nil || len(paths) == 0 {
@@ -367,7 +389,7 @@ func (a *App) ClearFinished() {
 func (a *App) SetName(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New("il nome non può essere vuoto")
+		return errors.New(a.t("err.emptyName"))
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -376,6 +398,23 @@ func (a *App) SetName(name string) error {
 		a.disc.SetName(name)
 	}
 	return nitro.SaveConfig(a.cfg)
+}
+
+// SetLanguage sets the UI language: "en", "it", or "" for the system one.
+func (a *App) SetLanguage(lang string) error {
+	if lang != "" && !isSupported(lang) {
+		return fmt.Errorf("unsupported language %q", lang)
+	}
+	a.mu.Lock()
+	a.cfg.Language = lang
+	a.lang = resolveLanguage(lang)
+	err := nitro.SaveConfig(a.cfg)
+	refresh := a.onLang
+	a.mu.Unlock()
+	if refresh != nil {
+		refresh()
+	}
+	return err
 }
 
 func (a *App) SetAutoAccept(on bool) error {
@@ -392,7 +431,7 @@ func (a *App) ChooseDownloadDir() (string, error) {
 	a.mu.Unlock()
 	dir, err := a.app.Dialog.OpenFile().AttachToWindow(a.win).
 		CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).
-		SetDirectory(cur).SetTitle("Cartella per i file ricevuti").PromptForSingleSelection()
+		SetDirectory(cur).SetTitle(a.t("dlg.downloadDir")).PromptForSingleSelection()
 	if err != nil || dir == "" {
 		return cur, nil
 	}
@@ -489,9 +528,9 @@ func (a *App) finish(id string, files []string, err error) {
 	case errors.Is(err, nitro.ErrCanceled):
 		t.view.State = "canceled"
 	case errors.As(err, &re) && re.Message == nitro.ErrRefused.Error():
-		t.view.State, t.view.Error = "refused", "Il destinatario ha rifiutato i file"
+		t.view.State, t.view.Error = "refused", message(a.lang, "err.refusedByPeer")
 	case errors.As(err, &re) && re.Message == nitro.ErrCanceled.Error():
-		t.view.State, t.view.Error = "canceled", "Annullato dall'altro dispositivo"
+		t.view.State, t.view.Error = "canceled", message(a.lang, "err.canceledByPeer")
 	default:
 		t.view.State, t.view.Error = "error", err.Error()
 	}

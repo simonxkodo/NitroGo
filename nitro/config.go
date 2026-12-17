@@ -16,6 +16,7 @@ type Config struct {
 	DownloadDir string   `json:"download_dir,omitempty"`
 	AutoAccept  bool     `json:"auto_accept,omitempty"`
 	ManualPeers []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
+	Language    string   `json:"language,omitempty"`     // "" = system language
 }
 
 var configMu sync.Mutex

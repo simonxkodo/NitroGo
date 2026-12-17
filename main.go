@@ -33,7 +33,7 @@ func main() {
 
 	app := application.New(application.Options{
 		Name:        "NitroGo",
-		Description: "Invia file tra computer, compatibile con NitroShare",
+		Description: "Send files between computers, compatible with NitroShare",
 		Services:    []application.Service{application.NewService(svc)},
 		Assets: application.AssetOptions{
 			Handler: application.BundledAssetFileServer(assets),
@@ -101,11 +101,17 @@ func main() {
 	}
 	tray.SetTooltip("NitroGo")
 	menu := app.NewMenu()
-	menu.Add("Apri NitroGo").OnClick(func(*application.Context) { svc.showWindow() })
-	menu.Add("Apri la cartella dei file ricevuti").OnClick(func(*application.Context) { _ = svc.OpenDownloadDir() })
+	openItem := menu.Add(svc.t("tray.open")).OnClick(func(*application.Context) { svc.showWindow() })
+	dirItem := menu.Add(svc.t("tray.openDir")).OnClick(func(*application.Context) { _ = svc.OpenDownloadDir() })
 	menu.AddSeparator()
-	menu.Add("Esci da NitroGo").OnClick(func(*application.Context) { app.Quit() })
+	quitItem := menu.Add(svc.t("tray.quit")).OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
+	svc.onLang = func() {
+		openItem.SetLabel(svc.t("tray.open"))
+		dirItem.SetLabel(svc.t("tray.openDir"))
+		quitItem.SetLabel(svc.t("tray.quit"))
+		menu.Update()
+	}
 	tray.OnClick(svc.showWindow)
 
 	svc.start(ctx)

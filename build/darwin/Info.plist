@@ -16,6 +16,15 @@
     <string>@VERSION@</string>
     <key>CFBundleShortVersionString</key>
     <string>@VERSION@</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>it</string>
+        <string>es</string>
+        <string>pt</string>
+    </array>
     <key>CFBundleIconFile</key>
     <string>icons</string>
     <key>LSMinimumSystemVersion</key>

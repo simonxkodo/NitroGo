@@ -37,6 +37,8 @@ jobs:
       - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+      - name: Translations are complete
+        run: node scripts/check-i18n.mjs
       - name: The app compiles on Linux
         run: go build -o /dev/null .
 

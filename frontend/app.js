@@ -1,4 +1,5 @@
 import { Call, Events } from "/wails/runtime.js";
+import { t, setLang, translatePage, LANGUAGES, LANGUAGE_NAMES } from "./i18n.js";
 
 // Go methods of the App service.
 const go = new Proxy({}, { get: (_, name) => (...args) => Call.ByName(`main.App.${name}`, ...args) });
@@ -33,15 +34,15 @@ function relPath(f, dir) {
   return f;
 }
 
-function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+const items = (n) => t("items", { n });
 
 let toastTimer;
 function toast(msg, isErr = false) {
-  const t = $("toast");
-  t.textContent = msg;
-  t.className = "toast" + (isErr ? " err" : "");
+  const box = $("toast");
+  box.textContent = msg;
+  box.className = "toast" + (isErr ? " err" : "");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add("hidden"), isErr ? 6000 : 3000);
+  toastTimer = setTimeout(() => box.classList.add("hidden"), isErr ? 6000 : 3000);
 }
 
 async function attempt(fn) {
@@ -51,14 +52,29 @@ async function attempt(fn) {
 // ---------- info / header ----------
 
 let info = null;
+let lang = null;
 
 async function loadInfo() {
   info = await go.Info();
+  if (info.lang !== lang) {
+    lang = info.lang;
+    setLang(lang);
+    translatePage();
+    renderAll();
+  }
   $("my-name").textContent = info.name;
-  const where = info.addresses.length ? info.addresses.join(", ") : "nessuna rete";
-  $("my-status").textContent = `Pronto a ricevere · ${where}` + (info.port !== 40818 ? ` · porta ${info.port}` : "");
-  const w = $("warnings");
-  w.replaceChildren(...(info.warnings || []).map((m) => el("div", { class: "banner warn", text: "⚠ " + m })));
+  const addrs = info.addresses || [];
+  const parts = [addrs.length ? addrs.join(", ") : t("status.noNetwork")];
+  if (info.port !== 40818) parts.push(t("status.port", { port: info.port }));
+  $("my-status").textContent = t("status.ready", { where: parts.join(" · ") });
+  $("warnings").replaceChildren(...(info.warnings || []).map((m) => el("div", { class: "banner warn", text: "⚠ " + m })));
+}
+
+function renderAll() {
+  renderPeers();
+  renderTransfers();
+  if (pendingFiles) setPending(pendingFiles);
+  if (offerShown && transfers.has(offerShown)) showOffer(transfers.get(offerShown));
 }
 
 // ---------- devices ----------
@@ -86,14 +102,12 @@ function renderPeers() {
   const box = $("peers");
   if (!peers.length) {
     box.replaceChildren(el("div", { class: "empty" },
-      el("b", { text: "Nessun dispositivo trovato" }),
-      "Apri NitroShare o NitroGo sull'altro computer. Se non compare entro qualche secondo, " +
-      "il firewall o il router potrebbe bloccare la ricerca: aggiungilo con il suo indirizzo IP qui sopra."));
+      el("b", { text: t("devices.emptyTitle") }), t("devices.emptyText")));
     return;
   }
   box.replaceChildren(...peers.map((p) => {
     const sub = [OS_LABEL[p.os], p.addr].filter(Boolean).join(" · ");
-    const card = el("div", {
+    return el("div", {
       class: "peer" + (p.online ? "" : " offline") + (pendingFiles ? " pending" : ""),
       "data-file-drop-target": true,
       "data-peer": p.key,
@@ -105,16 +119,15 @@ function renderPeers() {
           el("div", { class: "peer-name", text: p.name, title: p.name }),
           el("div", { class: "peer-addr", text: sub }))),
       el("div", { class: "peer-actions" },
-        el("button", { class: "btn small", text: "File…", onclick: (e) => { e.stopPropagation(); choose(p, false); } }),
-        el("button", { class: "btn small ghost", text: "Cartella…", onclick: (e) => { e.stopPropagation(); choose(p, true); } }),
+        el("button", { class: "btn small", text: t("device.files"), onclick: (e) => { e.stopPropagation(); choose(p, false); } }),
+        el("button", { class: "btn small ghost", text: t("device.folder"), onclick: (e) => { e.stopPropagation(); choose(p, true); } }),
         el("span", { class: "spacer" }),
-        p.tls ? el("span", { class: "badge", text: "TLS", title: "TLS attivo: non supportato" }) : null,
-        !p.online ? el("span", { class: "badge", text: "manuale", title: "Aggiunto a mano: non risponde alla ricerca automatica" }) : null,
+        p.tls ? el("span", { class: "badge", text: "TLS", title: t("device.tls") }) : null,
+        !p.online ? el("span", { class: "badge", text: t("device.manual"), title: t("device.manualTitle") }) : null,
         p.manual ? el("button", {
-          class: "icon-btn", text: "✕", title: "Rimuovi",
+          class: "icon-btn", text: "✕", title: t("device.remove"),
           onclick: async (e) => { e.stopPropagation(); await attempt(() => go.RemoveManualPeer(p.manual)); refreshPeers(); },
         }) : null));
-    return card;
   }));
 }
 
@@ -136,7 +149,7 @@ function setPending(files) {
   pendingFiles = files;
   const b = $("pending-banner");
   if (files) {
-    $("pending-text").textContent = `${plural(files.length, "elemento pronto", "elementi pronti")}: fai clic sul dispositivo a cui inviarli.`;
+    $("pending-text").textContent = t("pending", { n: files.length });
     b.classList.remove("hidden");
   } else {
     b.classList.add("hidden");
@@ -156,76 +169,76 @@ $("add-form").onsubmit = async (e) => {
 
 // ---------- transfers ----------
 
-const transfers = new Map(); // id -> view, newest first by insertion
+const transfers = new Map(); // id -> view
 let offerShown = null;
 
-const STATE_TEXT = {
-  waiting: "In attesa della tua conferma",
-  refused: "Rifiutato",
-  canceled: "Annullato",
-};
-
-function transferLine(t) {
-  const what = `${plural(t.items, "elemento", "elementi")}, ${human(t.size)}`;
-  if (t.state === "running") {
-    const pct = t.size ? Math.floor((t.done / t.size) * 100) : 0;
-    return { text: `${pct}% · ${human(t.done)} di ${human(t.size)}`, cls: "" };
+function transferLine(tr) {
+  const what = `${items(tr.items)}, ${human(tr.size)}`;
+  switch (tr.state) {
+    case "running": {
+      const pct = tr.size ? Math.floor((tr.done / tr.size) * 100) : 0;
+      return { text: t("transfer.progress", { pct, done: human(tr.done), size: human(tr.size) }), cls: "" };
+    }
+    case "done": return { text: t("transfer.done", { what }), cls: "ok" };
+    case "error": return { text: t("transfer.error", { error: tr.error }), cls: "err" };
+    case "waiting": return { text: `${t("transfer.waiting")} · ${what}`, cls: "" };
+    case "refused": return { text: `${tr.error || t("transfer.refused")} · ${what}`, cls: "err" };
+    case "canceled": return { text: `${tr.error || t("transfer.canceled")} · ${what}`, cls: "err" };
   }
-  if (t.state === "done") return { text: `Completato · ${what}`, cls: "ok" };
-  if (t.state === "error") return { text: `Errore: ${t.error}`, cls: "err" };
-  return { text: (t.error || STATE_TEXT[t.state] || t.state) + ` · ${what}`, cls: t.state === "waiting" ? "" : "err" };
+  return { text: `${tr.state} · ${what}`, cls: "" };
 }
 
 function renderTransfers() {
   const list = [...transfers.values()].sort((a, b) => b.started - a.started);
   const box = $("transfers");
-  $("clear-btn").classList.toggle("hidden", !list.some((t) => !["running", "waiting"].includes(t.state)));
+  $("clear-btn").classList.toggle("hidden", !list.some((tr) => !["running", "waiting"].includes(tr.state)));
   if (!list.length) {
-    box.replaceChildren(el("div", { class: "empty", text: "Nessun trasferimento." }));
+    box.replaceChildren(el("div", { class: "empty", text: t("transfers.empty") }));
     return;
   }
-  box.replaceChildren(...list.map((t) => {
-    const line = transferLine(t);
-    const title = t.incoming ? `Da ${t.peer}` : `A ${t.peer}`;
+  box.replaceChildren(...list.map((tr) => {
+    const line = transferLine(tr);
+    const title = t(tr.incoming ? "transfer.from" : "transfer.to", { peer: tr.peer });
     const actions = [];
-    if (t.state === "running" && !t.incoming) {
-      actions.push(el("button", { class: "btn small ghost danger", text: "Annulla", onclick: () => go.Cancel(t.id) }));
+    if (tr.state === "running" && !tr.incoming) {
+      actions.push(el("button", { class: "btn small ghost danger", text: t("transfer.cancel"), onclick: () => go.Cancel(tr.id) }));
     }
-    if (t.state === "waiting") {
-      actions.push(el("button", { class: "btn small ghost", text: "Rifiuta", onclick: () => go.Respond(t.id, false) }));
-      actions.push(el("button", { class: "btn small", text: "Accetta", onclick: () => go.Respond(t.id, true) }));
+    if (tr.state === "waiting") {
+      actions.push(el("button", { class: "btn small ghost", text: t("transfer.decline"), onclick: () => go.Respond(tr.id, false) }));
+      actions.push(el("button", { class: "btn small", text: t("transfer.accept"), onclick: () => go.Respond(tr.id, true) }));
     }
-    if (t.state === "done" && t.incoming && t.files?.length) {
-      actions.push(el("button", { class: "btn small ghost", text: "Mostra", onclick: () => attempt(() => go.ShowFile(t.files[0])) }));
+    if (tr.state === "done" && tr.incoming && tr.files?.length) {
+      actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => attempt(() => go.ShowFile(tr.files[0])) }));
     }
-    const shown = (t.files || []).slice(0, 3);
+    const shown = (tr.files || []).slice(0, 3);
     return el("div", { class: "transfer" },
       el("div", { class: "t-row" },
-        el("span", { class: "t-dir", text: t.incoming ? "↓" : "↑" }),
+        el("span", { class: "t-dir", text: tr.incoming ? "↓" : "↑" }),
         el("div", { class: "t-main" },
-          el("div", { class: "t-title", text: title, title: t.addr }),
+          el("div", { class: "t-title", text: title, title: tr.addr }),
           el("div", { class: "t-sub " + line.cls, text: line.text })),
         ...actions),
-      t.state === "running" ? el("div", { class: "bar" },
-        el("div", { style: `width:${t.size ? (100 * t.done) / t.size : 0}%` })) : null,
+      tr.state === "running" ? el("div", { class: "bar" },
+        el("div", { style: `width:${tr.size ? (100 * tr.done) / tr.size : 0}%` })) : null,
       shown.length ? el("ul", { class: "files" },
-        ...shown.map((f) => el("li", { text: relPath(f, t.dir), title: f })),
-        t.files.length > 3 ? el("li", { text: `… e altri ${t.files.length - 3}` }) : null) : null);
+        ...shown.map((f) => el("li", { text: relPath(f, tr.dir), title: f })),
+        tr.files.length > 3 ? el("li", { text: t("transfer.more", { n: tr.files.length - 3 }) }) : null) : null);
   }));
 }
 
-function onTransfer(t) {
-  transfers.set(t.id, t);
+function onTransfer(tr) {
+  transfers.set(tr.id, tr);
   renderTransfers();
-  if (t.state === "waiting") showOffer(t);
-  else if (offerShown === t.id) hideOffer();
-  if (t.state === "done" && t.incoming) toast(`Ricevuti ${plural(t.items, "elemento", "elementi")} da ${t.peer}`);
+  if (tr.state === "waiting") showOffer(tr);
+  else if (offerShown === tr.id) hideOffer();
+  if (tr.state === "done" && tr.incoming) toast(t("toast.received", { n: tr.items, peer: tr.peer }));
 }
 
-function showOffer(t) {
-  offerShown = t.id;
-  $("offer-text").textContent =
-    `${t.peer} (${t.addr.replace(/:\d+$/, "")}) vuole inviarti ${plural(t.items, "elemento", "elementi")}, ${human(t.size)}.`;
+function showOffer(tr) {
+  offerShown = tr.id;
+  $("offer-text").textContent = t("offer.text", {
+    peer: tr.peer, ip: tr.addr.replace(/:\d+$/, ""), items: items(tr.items), size: human(tr.size),
+  });
   $("offer-modal").classList.remove("hidden");
 }
 function hideOffer() {
@@ -237,18 +250,27 @@ $("offer-refuse").onclick = () => { if (offerShown) go.Respond(offerShown, false
 
 $("clear-btn").onclick = async () => {
   await go.ClearFinished();
-  for (const [id, t] of transfers) if (!["running", "waiting"].includes(t.state)) transfers.delete(id);
+  for (const [id, tr] of transfers) if (!["running", "waiting"].includes(tr.state)) transfers.delete(id);
   renderTransfers();
 };
 
 // ---------- settings ----------
+
+function fillLanguages() {
+  const sel = $("set-lang");
+  sel.replaceChildren(
+    el("option", { value: "", text: t("settings.languageAuto", { lang: LANGUAGE_NAMES[info.system] || info.system }) }),
+    ...LANGUAGES.map((l) => el("option", { value: l, text: LANGUAGE_NAMES[l] })));
+  sel.value = info.language || "";
+}
 
 $("settings-btn").onclick = async () => {
   await loadInfo();
   $("set-name").value = info.name;
   $("set-dir").textContent = info.downloadDir;
   $("set-auto").checked = info.autoAccept;
-  $("about").textContent = `NitroGo ${info.version} · compatibile con NitroShare 0.3 · id ${info.uuid}`;
+  fillLanguages();
+  $("about").textContent = t("settings.about", { version: info.version, id: info.uuid });
   $("settings-modal").classList.remove("hidden");
   $("set-name").focus();
 };
@@ -261,6 +283,7 @@ $("set-save").onclick = async () => {
   const ok = await attempt(async () => {
     await go.SetName($("set-name").value);
     await go.SetAutoAccept($("set-auto").checked);
+    if ($("set-lang").value !== (info.language || "")) await go.SetLanguage($("set-lang").value);
     return true;
   });
   if (ok) {
@@ -285,17 +308,16 @@ Events.On("dropped", (ev) => {
   const files = ev.data || [];
   if (!files.length) return;
   if (peers.length === 1) sendTo(peers[0], files);
-  else if (!peers.length) toast("Nessun dispositivo a cui inviare i file", true);
+  else if (!peers.length) toast(t("toast.noDevices"), true);
   else setPending(files);
 });
 Events.On("error", (ev) => toast(String(ev.data), true));
 
 // ---------- start ----------
 
+for (const tr of (await go.Transfers()) || []) transfers.set(tr.id, tr);
 await loadInfo();
-for (const t of (await go.Transfers()) || []) transfers.set(t.id, t);
-renderTransfers();
-for (const t of transfers.values()) if (t.state === "waiting") { showOffer(t); break; }
+for (const tr of transfers.values()) if (tr.state === "waiting") { showOffer(tr); break; }
 await refreshPeers();
 setInterval(refreshPeers, 2000);
 setInterval(loadInfo, 15000);

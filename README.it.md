@@ -1,0 +1,167 @@
+# NitroGo
+
+[English](README.md) · **Italiano**
+
+App per inviare file tra computer della stessa rete, **compatibile con NitroShare 0.3.x**.
+Trova i dispositivi NitroShare (e gli altri NitroGo) nella rete locale e scambia file
+con loro, in entrambe le direzioni.
+
+Ci sono due versioni, che condividono le stesse impostazioni:
+
+- **NitroGo**, l'app con finestra, per macOS e Windows;
+- **nitrogo**, lo strumento da riga di comando, per macOS, Windows e Linux.
+
+## Scaricare
+
+Gli eseguibili vengono prodotti dalle GitHub Actions:
+
+- **Versioni pubblicate:** pagina *Releases* del repository, create da un tag `vX.Y.Z`.
+- **Ultima build di `main`:** scheda *Actions* → ultima esecuzione di *Build* → *Artifacts*
+  (`macos`, `windows`, `cli`).
+
+### Primo avvio su macOS
+
+L'app è firmata e notarizzata da Apple: si apre con un doppio clic. macOS chiede solo
+conferma perché è stata scaricata da Internet.
+
+Al primo avvio macOS chiede il permesso di accedere alla **rete locale**: va concesso,
+altrimenti NitroGo non vede gli altri dispositivi. Si può cambiare da
+Impostazioni di Sistema → Privacy e sicurezza → Rete locale.
+
+Le build di prova prese dalla scheda *Actions* di un fork, senza i secrets di firma, non
+sono notarizzate. Al primo avvio macOS le blocca: scegli **Fine**, poi Impostazioni di
+Sistema → Privacy e sicurezza → **Apri comunque**.
+
+### Primo avvio su Windows
+
+SmartScreen può mostrare "Windows ha protetto il PC": scegli **Ulteriori informazioni** →
+**Esegui comunque**. Quando il firewall lo chiede, consenti l'accesso almeno alle reti
+**private**.
+
+## L'app
+
+- I dispositivi trovati compaiono da soli. Se non compaiono (firewall, router che isola il
+  Wi-Fi) si possono aggiungere **con l'indirizzo IP**.
+- Per inviare, **trascina file o cartelle su un dispositivo** oppure usa "File…" / "Cartella…".
+- Prima di ricevere, NitroGo **chiede conferma**. Dalle impostazioni si può accettare
+  tutto automaticamente.
+- Se chiudi la finestra, NitroGo resta attivo nella barra dei menu (Mac) o nell'area di
+  notifica (Windows) e continua a ricevere. Per uscire usa il menu dell'icona.
+- Se NitroShare è aperto sullo stesso computer, NitroGo riceve su un'altra porta e lo
+  annuncia agli altri dispositivi, quindi funzionano tutti e due.
+- L'interfaccia è in **inglese, italiano, spagnolo e portoghese**, scelta in base alla lingua
+  del sistema. Si può cambiare dalle impostazioni.
+
+## La riga di comando
+
+```bash
+nitrogo receive                         # resta in attesa di file e si fa vedere in rete
+nitrogo peers                           # elenca i dispositivi trovati
+nitrogo send -to "PC-Ufficio" foto.jpg Documenti/
+nitrogo send -to 192.168.1.20 file.zip  # per indirizzo, anche se il broadcast è bloccato
+nitrogo id                              # nome, id e dove sono le impostazioni
+```
+
+Opzioni utili: `-name "Mac di Simon"` (il nome mostrato agli altri, viene salvato),
+`receive -dir PERCORSO`, `receive -port N`.
+
+## Differenze rispetto a NitroShare 0.3.4
+
+| Problema in NitroShare 0.3.4 | NitroGo |
+|---|---|
+| Se il broadcast UDP è bloccato i dispositivi non si vedono, e non c'è un piano B | Si possono aggiungere con l'indirizzo IP |
+| File dal Mac con `: ? * " < > \|` nel nome, o che finiscono con un punto o uno spazio, falliscono su Windows | I nomi vengono resi validi su Windows (`Note: bozza.txt` diventa `Note_ bozza.txt`) |
+| Il nome ricevuto non viene controllato: `../../file` scrive fuori dalla cartella di download | Viene rifiutato con un errore |
+| Un trasferimento interrotto lascia file troncati col nome vero | Si scrive su un file nascosto `.nitrogo-part` che viene rinominato solo a trasferimento completato |
+| Riceve tutto senza chiedere | Chiede conferma (disattivabile) |
+| Le date di modifica vanno perse | Vengono conservate |
+
+Non ancora supportato: **TLS**. Un dispositivo NitroShare con TLS attivo viene segnalato,
+ma per scambiare file con lui bisogna disattivare TLS nelle sue impostazioni.
+
+## Struttura
+
+```
+nitro/          protocollo NitroShare 0.3, ricerca dei dispositivi, impostazioni (con i test)
+cmd/nitrogo/    lo strumento da riga di comando
+main.go, app.go l'app (Wails v3): finestra, icona nella barra, drag & drop
+frontend/       l'interfaccia (HTML, CSS e JavaScript, senza passaggi di build);
+                i testi tradotti sono in frontend/i18n.js e messages.go
+build/          icone e Info.plist per macOS
+.github/        compilazione per macOS e Windows, e pubblicazione delle release
+```
+
+## Compilare
+
+Serve Go 1.26 o successivo.
+
+```bash
+go test ./nitro/...                          # i test del protocollo
+go build -o nitrogo ./cmd/nitrogo            # la riga di comando, su qualunque sistema
+```
+
+L'app si compila sul sistema di destinazione: sul Mac basta `go build .`. Su Linux servono
+`libgtk-4-dev` e `libwebkitgtk-6.0-dev`. L'`.exe` per Windows si può compilare anche da
+Mac o Linux:
+
+```bash
+GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui" -o NitroGo.exe .
+```
+
+Per un `.app` completo, con icona e permesso "Rete locale", vedi i passi del job `macos` in
+`.github/workflows/build.yml`.
+
+### Firma e notarizzazione per macOS
+
+Il job `macos` firma l'app con un certificato **Developer ID Application** e la fa
+notarizzare da Apple se nel repository ci sono questi *secrets*
+(Settings → Secrets and variables → Actions):
+
+| Secret | Contenuto |
+|---|---|
+| `MACOS_CERTIFICATE` | il certificato Developer ID Application esportato in `.p12`, codificato in base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | la password scelta esportando il `.p12` |
+| `NOTARY_KEY` | la chiave API di App Store Connect (`.p8`), codificata in base64 |
+| `NOTARY_KEY_ID` | il Key ID della chiave |
+| `NOTARY_ISSUER_ID` | l'Issuer ID di App Store Connect |
+
+Senza i secrets l'app riceve solo la firma ad hoc e al primo avvio va sbloccata a mano.
+
+### Pubblicare una versione
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Le Actions compilano tutto e creano la release con i file allegati. In alternativa si può
+creare la release dal sito di GitHub, con un nuovo tag: le Actions le allegano i file.
+
+### Aggiungere una lingua
+
+Aggiungi la lingua in `supportedLanguages` (`lang.go`), i testi in `messages.go` e in
+`frontend/i18n.js`, e il codice in `CFBundleLocalizations` di `build/darwin/Info.plist`.
+`node scripts/check-i18n.mjs` controlla che non manchi nessun testo.
+
+## Rete
+
+- UDP **40816**: ricerca dei dispositivi (broadcast ogni 5 secondi)
+- TCP **40818**: trasferimento
+
+## Protocollo (NitroShare 0.3.x)
+
+Ogni pacchetto TCP ha questa forma: `int32 little-endian (lunghezza di tipo + dati)` | `1 byte tipo` | `dati`.
+Tipi: 0 successo, 1 errore (testo UTF-8), 2 JSON, 3 dati binari.
+
+1. Il mittente invia un JSON `{"name","size","count"}`.
+2. Per ogni elemento, un JSON `{"name","directory","created","last_modified","last_read","size"}`
+   e, se è un file, il contenuto in pacchetti binari da 64 KiB.
+3. Il destinatario risponde con un pacchetto di successo o di errore.
+
+**Attenzione:** NitroShare legge i numeri con `toString()`, quindi porta, dimensioni e
+date vanno inviate come stringhe JSON (`"40818"`, non `40818`).
+
+## Licenza
+
+MIT, vedi [LICENSE](LICENSE). NitroGo è un progetto indipendente, non affiliato a NitroShare:
+ne implementa il protocollo per essere compatibile, senza riusarne il codice.

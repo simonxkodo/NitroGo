@@ -1,0 +1,99 @@
+package main
+
+import "fmt"
+
+// messages are the texts shown by the Go side of the app (the frontend has
+// its own in frontend/i18n.js).
+var messages = map[string]map[string]string{
+	"en": {
+		"warn.cannotReceive": "Cannot receive files: %s",
+		"warn.portBusy":      "Port %d is in use (is NitroShare open on this computer?). Receiving on port %d instead.",
+		"warn.noDiscovery":   "Device discovery is not available: %s",
+		"warn.noListen":      "Other devices will not be found automatically: %s",
+		"dlg.chooseFolders":  "Choose the folders to send",
+		"dlg.chooseFiles":    "Choose the files to send",
+		"dlg.downloadDir":    "Folder for received files",
+		"err.badAddress":     "Invalid address: use for example 192.168.1.20 or 192.168.1.20:40818",
+		"err.nothingToSend":  "Nothing to send",
+		"err.peerGone":       "The device is no longer available",
+		"err.peerTLS":        "%s uses TLS, which NitroGo does not support yet: turn it off in NitroShare's settings",
+		"err.emptyName":      "The name cannot be empty",
+		"err.refusedByPeer":  "The recipient refused the files",
+		"err.canceledByPeer": "Canceled by the other device",
+		"tray.open":          "Open NitroGo",
+		"tray.openDir":       "Open the received files folder",
+		"tray.quit":          "Quit NitroGo",
+	},
+	"it": {
+		"warn.cannotReceive": "Impossibile ricevere file: %s",
+		"warn.portBusy":      "La porta %d è occupata (NitroShare è aperto su questo computer?). Ricevo sulla porta %d.",
+		"warn.noDiscovery":   "Ricerca dei dispositivi non disponibile: %s",
+		"warn.noListen":      "Gli altri dispositivi non verranno trovati automaticamente: %s",
+		"dlg.chooseFolders":  "Scegli le cartelle da inviare",
+		"dlg.chooseFiles":    "Scegli i file da inviare",
+		"dlg.downloadDir":    "Cartella per i file ricevuti",
+		"err.badAddress":     "Indirizzo non valido: usa per esempio 192.168.1.20 oppure 192.168.1.20:40818",
+		"err.nothingToSend":  "Nessun file da inviare",
+		"err.peerGone":       "Il dispositivo non è più disponibile",
+		"err.peerTLS":        "%s usa TLS, che NitroGo non supporta ancora: disattivalo nelle impostazioni di NitroShare",
+		"err.emptyName":      "Il nome non può essere vuoto",
+		"err.refusedByPeer":  "Il destinatario ha rifiutato i file",
+		"err.canceledByPeer": "Annullato dall'altro dispositivo",
+		"tray.open":          "Apri NitroGo",
+		"tray.openDir":       "Apri la cartella dei file ricevuti",
+		"tray.quit":          "Esci da NitroGo",
+	},
+	"es": {
+		"warn.cannotReceive": "No se pueden recibir archivos: %s",
+		"warn.portBusy":      "El puerto %d está ocupado (¿NitroShare está abierto en este ordenador?). Recibiendo en el puerto %d.",
+		"warn.noDiscovery":   "La búsqueda de dispositivos no está disponible: %s",
+		"warn.noListen":      "Los demás dispositivos no se encontrarán automáticamente: %s",
+		"dlg.chooseFolders":  "Elige las carpetas que quieres enviar",
+		"dlg.chooseFiles":    "Elige los archivos que quieres enviar",
+		"dlg.downloadDir":    "Carpeta para los archivos recibidos",
+		"err.badAddress":     "Dirección no válida: usa por ejemplo 192.168.1.20 o 192.168.1.20:40818",
+		"err.nothingToSend":  "No hay nada que enviar",
+		"err.peerGone":       "El dispositivo ya no está disponible",
+		"err.peerTLS":        "%s usa TLS, que NitroGo aún no admite: desactívalo en la configuración de NitroShare",
+		"err.emptyName":      "El nombre no puede estar vacío",
+		"err.refusedByPeer":  "El destinatario rechazó los archivos",
+		"err.canceledByPeer": "Cancelado por el otro dispositivo",
+		"tray.open":          "Abrir NitroGo",
+		"tray.openDir":       "Abrir la carpeta de archivos recibidos",
+		"tray.quit":          "Salir de NitroGo",
+	},
+	"pt": {
+		"warn.cannotReceive": "Não é possível receber arquivos: %s",
+		"warn.portBusy":      "A porta %d está em uso (o NitroShare está aberto neste computador?). Recebendo na porta %d.",
+		"warn.noDiscovery":   "A busca de dispositivos não está disponível: %s",
+		"warn.noListen":      "Os outros dispositivos não serão encontrados automaticamente: %s",
+		"dlg.chooseFolders":  "Escolha as pastas para enviar",
+		"dlg.chooseFiles":    "Escolha os arquivos para enviar",
+		"dlg.downloadDir":    "Pasta para os arquivos recebidos",
+		"err.badAddress":     "Endereço inválido: use por exemplo 192.168.1.20 ou 192.168.1.20:40818",
+		"err.nothingToSend":  "Nada para enviar",
+		"err.peerGone":       "O dispositivo não está mais disponível",
+		"err.peerTLS":        "%s usa TLS, que o NitroGo ainda não suporta: desative-o nas configurações do NitroShare",
+		"err.emptyName":      "O nome não pode ficar vazio",
+		"err.refusedByPeer":  "O destinatário recusou os arquivos",
+		"err.canceledByPeer": "Cancelado pelo outro dispositivo",
+		"tray.open":          "Abrir o NitroGo",
+		"tray.openDir":       "Abrir a pasta de arquivos recebidos",
+		"tray.quit":          "Sair do NitroGo",
+	},
+}
+
+// message formats a text in the given language, falling back to English.
+func message(lang, key string, args ...any) string {
+	s := messages[lang][key]
+	if s == "" {
+		s = messages["en"][key]
+	}
+	if s == "" {
+		s = key
+	}
+	if len(args) > 0 {
+		return fmt.Sprintf(s, args...)
+	}
+	return s
+}
