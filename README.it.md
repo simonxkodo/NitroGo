@@ -164,7 +164,16 @@ Tipi: 0 successo, 1 errore (testo UTF-8), 2 JSON, 3 dati binari.
 **Attenzione:** NitroShare legge i numeri con `toString()`, quindi porta, dimensioni e
 date vanno inviate come stringhe JSON (`"40818"`, non `40818`).
 
+## Ringraziamenti
+
+Un grande grazie a **Nathan Osman**, l'autore di [NitroShare](https://github.com/nitroshare).
+Per anni NitroShare ha reso semplice e gratuito lo scambio di file tra computer per
+tantissime persone, e il suo protocollo, chiaro e ben progettato, è ciò che ha reso possibile
+NitroGo: è studiandolo che NitroGo ha imparato a parlare con tutti i dispositivi NitroShare.
+
 ## Licenza
 
-MIT, vedi [LICENSE](LICENSE). NitroGo è un progetto indipendente, non affiliato a NitroShare:
+MIT, vedi [LICENSE](LICENSE). © 2026 Kodobeat S.r.l.
+
+NitroGo è un progetto indipendente, non affiliato a NitroShare né approvato dai suoi autori:
 ne implementa il protocollo per essere compatibile, senza riusarne il codice.

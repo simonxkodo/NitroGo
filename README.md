@@ -168,7 +168,16 @@ Types: 0 success, 1 error (UTF-8 text), 2 JSON, 3 binary data.
 **Note:** NitroShare reads numbers with `toString()`, so port, sizes and dates must be
 sent as JSON strings (`"40818"`, not `40818`).
 
+## Acknowledgements
+
+Many thanks to **Nathan Osman**, the author of [NitroShare](https://github.com/nitroshare).
+For years NitroShare has made sending files between computers simple and free for a lot
+of people, and its clear, well-designed protocol is what made NitroGo possible: studying
+it is how NitroGo learned to speak with every NitroShare device out there.
+
 ## License
 
-MIT, see [LICENSE](LICENSE). NitroGo is an independent project, not affiliated with
-NitroShare: it implements its protocol for compatibility, without reusing its code.
+MIT, see [LICENSE](LICENSE). © 2026 Kodobeat S.r.l.
+
+NitroGo is an independent project, not affiliated with or endorsed by NitroShare: it
+implements its protocol for compatibility, without reusing its code.
