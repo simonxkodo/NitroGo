@@ -105,11 +105,29 @@ function osIcon(os) {
   return span;
 }
 
+const openedAt = Date.now();
+const SEARCH_MS = 60000; // a newly opened app may take this long to find everyone
+const searching = () => Date.now() - openedAt < SEARCH_MS;
+
+// The cards are redrawn only when something on them changes: redrawing them
+// every 2 seconds could swallow a click on "Files…" (see renderTransfers).
+let peersKey = "";
+const peersKeyNow = () => JSON.stringify([peers, getLang(), !!pendingFiles, searching()]);
+
 function renderPeers() {
+  peersKey = peersKeyNow();
+  // Some devices already found: more may come in the first minute (above
+  // all over Tailscale). With none, the empty box says it at length.
+  $("searching-note").classList.toggle("hidden", !(peers.length && searching()));
   const box = $("peers");
   if (!peers.length) {
-    box.replaceChildren(el("div", { class: "empty" },
-      el("b", { text: t("devices.emptyTitle") }), t("devices.emptyText")));
+    // In the first minute discovery may still be under way (Tailscale
+    // devices are pinged up to once a minute): say so rather than "none".
+    box.replaceChildren(searching()
+      ? el("div", { class: "empty searching" },
+          el("b", {}, el("span", { class: "spinner" }), t("devices.searchingTitle")), t("devices.searchingText"))
+      : el("div", { class: "empty" },
+          el("b", { text: t("devices.emptyTitle") }), t("devices.emptyText")));
     return;
   }
   box.replaceChildren(...peers.map((p) => {
@@ -143,9 +161,10 @@ function renderPeers() {
   }));
 }
 
+
 async function refreshPeers() {
   peers = (await go.Peers()) || [];
-  renderPeers();
+  if (peersKeyNow() !== peersKey) renderPeers();
 }
 
 async function choose(p, folders) {
