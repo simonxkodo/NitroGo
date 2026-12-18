@@ -64,6 +64,10 @@ type TransferView struct {
 	Files    []string `json:"files,omitempty"`
 	Dir      string   `json:"dir,omitempty"` // download folder, for incoming transfers
 	Started  int64    `json:"started"`
+	// Began: when the data started to flow (after the receiver accepted);
+	// Ended: when the transfer finished, in any way. Unix milliseconds.
+	Began int64 `json:"began,omitempty"`
+	Ended int64 `json:"ended,omitempty"`
 }
 
 type PeerView struct {
@@ -395,7 +399,7 @@ func (a *App) send(peerKey string, paths []string, discard bool) (string, error)
 	name := a.cfg.Name
 	a.addLocked(&transferState{cancel: cancel, view: TransferView{
 		ID: id, Peer: target.Name, Addr: target.Addr, Items: len(items), Size: total,
-		State: "running", Started: time.Now().UnixMilli(),
+		State: "running", Started: time.Now().UnixMilli(), Began: time.Now().UnixMilli(),
 	}})
 	a.mu.Unlock()
 	a.emit(id, true)
@@ -661,7 +665,9 @@ func (a *App) confirmIncoming(t nitro.Transfer) bool {
 		ID: t.ID, Incoming: true, Peer: t.Peer, Addr: t.Addr, Items: t.Items, Size: t.Size,
 		State: "running", Started: time.Now().UnixMilli(), Dir: a.cfg.DownloadDir,
 	}}
-	if !auto {
+	if auto {
+		st.view.Began = st.view.Started
+	} else {
 		st.view.State = "waiting"
 		st.answer = make(chan bool, 1)
 	}
@@ -685,6 +691,7 @@ func (a *App) confirmIncoming(t nitro.Transfer) bool {
 	a.mu.Lock()
 	if ok {
 		st.view.State = "running"
+		st.view.Began = time.Now().UnixMilli()
 	}
 	a.mu.Unlock()
 	a.emit(t.ID, true)
@@ -710,6 +717,7 @@ func (a *App) finish(id string, files []string, err error) {
 	}
 	t.answer = nil
 	t.view.Files = files
+	t.view.Ended = time.Now().UnixMilli()
 	var re *nitro.RemoteError
 	switch {
 	case err == nil:

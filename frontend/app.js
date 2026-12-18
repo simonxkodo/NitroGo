@@ -207,10 +207,8 @@ $("add-form").onsubmit = async (e) => {
 const transfers = new Map(); // id -> view
 let offerShown = null;
 
-// Speed and time left of running transfers, and the average speed of those
-// that ended while the window was open.
+// Speed and time left of running transfers.
 const meters = new Map(); // id -> RateMeter
-const summaries = new Map(); // id -> {seconds, speed}
 
 function measure(tr) {
   const now = Date.now();
@@ -223,11 +221,6 @@ function measure(tr) {
   if (!m) return;
   meters.delete(tr.id);
   rateShown.delete(tr.id);
-  if (tr.state === "done") {
-    m.add(tr.size, now);
-    const avg = m.average(now);
-    if (avg) summaries.set(tr.id, avg);
-  }
 }
 
 // rateText is " · 12,4 MB/s · still 3 min" for a running transfer, or "".
@@ -259,6 +252,24 @@ function computeRateText(tr, now) {
     : t("transfer.rate", { speed: human(speed), eta: formatDuration(eta) }));
 }
 
+// whenText writes a moment as "today at 14:32", "yesterday at 9:15" or
+// "on 15 Dec at 18:40" (with the year when it is not this one), in the
+// interface language.
+function whenText(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const lang = getLang();
+  const time = new Intl.DateTimeFormat(lang, { hour: "numeric", minute: "2-digit" }).format(d);
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const today = day(new Date());
+  const days = Math.round((today - day(d)) / 86400000);
+  if (days === 0) return t("when.today", { time });
+  if (days === 1) return t("when.yesterday", { time });
+  const opts = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return t("when.date", { date: new Intl.DateTimeFormat(lang, opts).format(d), time });
+}
+
 function transferLine(tr) {
   const what = `${items(tr.items)}, ${human(tr.size)}`;
   switch (tr.state) {
@@ -267,15 +278,24 @@ function transferLine(tr) {
       return { text: t("transfer.progress", { pct, done: human(tr.done), size: human(tr.size) }) + rateText(tr), cls: "" };
     }
     case "done": {
-      const s = summaries.get(tr.id);
-      return s
-        ? { text: t("transfer.doneRate", { what, time: formatDuration(s.seconds, false), speed: human(s.speed) }), cls: "ok" }
-        : { text: t("transfer.done", { what }), cls: "ok" };
+      const when = whenText(tr.ended);
+      // Duration and average speed from the Go side's clock: right even if
+      // the window was closed during the transfer.
+      const seconds = tr.began && tr.ended ? (tr.ended - tr.began) / 1000 : 0;
+      return seconds >= 1
+        ? { text: t("transfer.doneRate", { when, what, time: formatDuration(seconds, false), speed: human(tr.size / seconds) }), cls: "ok" }
+        : { text: t("transfer.done", { when, what }), cls: "ok" };
     }
-    case "error": return { text: t("transfer.error", { error: tr.error }), cls: "err" };
+    case "error": return { text: t("transfer.error", { when: whenText(tr.ended), error: tr.error }), cls: "err" };
     case "waiting": return { text: `${t("transfer.waiting")} · ${what}`, cls: "" };
-    case "refused": return { text: `${tr.error || t("transfer.refused")} · ${what}`, cls: "err" };
-    case "canceled": return { text: `${tr.error || t("transfer.canceled")} · ${what}`, cls: "err" };
+    case "refused":
+    case "canceled": {
+      const when = whenText(tr.ended);
+      // A reason from the other device ("The recipient refused the files")
+      // comes with the time in brackets.
+      const text = tr.error ? `${tr.error} (${when})` : t(`transfer.${tr.state}`, { when });
+      return { text: `${text} · ${what}`, cls: "err" };
+    }
   }
   return { text: `${tr.state} · ${what}`, cls: "" };
 }
@@ -511,4 +531,6 @@ if (queued?.length) setPending(queued);
 setInterval(refreshPeers, 2000);
 // Keep speed and time left current when updates pause (a stalled transfer).
 setInterval(() => { if (meters.size) renderTransfers(); }, 1000);
+// "today" becomes "yesterday" at midnight.
+setInterval(renderTransfers, 60000);
 setInterval(loadInfo, 15000);
