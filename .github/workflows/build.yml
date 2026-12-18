@@ -201,8 +201,9 @@ jobs:
           codesign --force --options runtime --timestamp --sign "$IDENTITY" $APP
           codesign --verify --strict --verbose=2 $APP
           echo "SIGNED=1" >> "$GITHUB_ENV"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
-      - name: Notarize
+      - name: Notarize the app
         if: env.SIGNED == '1'
         env:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
@@ -213,32 +214,53 @@ jobs:
             echo "::warning::Signed with Developer ID but not notarized: NOTARY_KEY, NOTARY_KEY_ID or NOTARY_ISSUER_ID is missing."
             exit 0
           fi
-          KEY=$RUNNER_TEMP/notary_key.p8
-          printf '%s' "$NOTARY_KEY" | base64 --decode > "$KEY"
           ditto -c -k --keepParent out/NitroGo.app out/notarize.zip
-          xcrun notarytool submit out/notarize.zip --key "$KEY" --key-id "$NOTARY_KEY_ID" \
-            --issuer "$NOTARY_ISSUER_ID" --wait --timeout 30m --output-format json | tee out/notary.json
+          scripts/macos-notarize.sh out/notarize.zip out/NitroGo.app
           rm -f out/notarize.zip
-          STATUS=$(plutil -extract status raw -o - out/notary.json 2>/dev/null || python3 -c 'import json;print(json.load(open("out/notary.json"))["status"])')
-          if [ "$STATUS" != "Accepted" ]; then
-            ID=$(python3 -c 'import json;print(json.load(open("out/notary.json"))["id"])')
-            echo "::error::Notarization status: $STATUS"
-            xcrun notarytool log "$ID" --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
-            rm -f "$KEY"
-            exit 1
-          fi
-          rm -f "$KEY"
-          # Attach the notarization ticket so the app opens even offline.
-          xcrun stapler staple out/NitroGo.app
-          xcrun stapler validate out/NitroGo.app
           spctl --assess --type execute --verbose=4 out/NitroGo.app
+          echo "NOTARIZED=1" >> "$GITHUB_ENV"
 
       - name: Zip
         run: (cd out && ditto -c -k --keepParent NitroGo.app NitroGo-$VERSION-macos-universal.zip)
+
+      # The disk image users are pointed to: a window with NitroGo, an arrow
+      # and a link to Applications (build/darwin/dmg).
+      - name: Disk image (DMG)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet "dmgbuild==2.0.0"
+          DMG="out/NitroGo-$VERSION-macos-universal.dmg"
+          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s build/darwin/dmg/settings.py \
+            -D app=out/NitroGo.app "NitroGo" "$DMG"
+          if [ "${SIGNED:-}" = "1" ]; then
+            codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+            codesign --verify --verbose=2 "$DMG"
+          fi
+          hdiutil verify "$DMG"
+          # What is inside, as Finder will show it.
+          MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
+          ls -la "$MNT"
+          test -d "$MNT/NitroGo.app" && test -L "$MNT/Applications"
+          ls "$MNT"/.background.* >/dev/null # dmgbuild stores the background there
+          hdiutil detach "$MNT"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+
+      - name: Notarize the disk image
+        if: env.NOTARIZED == '1'
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          scripts/macos-notarize.sh "$DMG" "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG"
+
       - uses: actions/upload-artifact@v7
         with:
           name: macos
-          path: out/NitroGo-*-macos-universal.zip
+          path: |
+            out/NitroGo-*-macos-universal.dmg
+            out/NitroGo-*-macos-universal.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/')

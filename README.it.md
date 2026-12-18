@@ -22,12 +22,15 @@ Ci sono due versioni, che condividono le stesse impostazioni:
 Gli eseguibili vengono prodotti dalle GitHub Actions:
 
 - **Versioni pubblicate:** pagina *Releases* del repository, create da un tag `vX.Y.Z`.
+- **Mac:** usa `NitroGo-<versione>-macos-universal.dmg` (c'è anche come `.zip`).
 - **Windows:** usa `NitroGo-<versione>-windows-amd64-setup.exe` (`arm64` solo per PC con
   processore ARM).
 - **Ultima build di `main`:** scheda *Actions* → ultima esecuzione di *Build* → *Artifacts*
   (`macos`, `windows`, `cli`).
 
-### Primo avvio su macOS
+### Installazione su macOS
+
+Apri il file `.dmg` e trascina **NitroGo** sulla cartella **Applicazioni** che compare accanto.
 
 L'app è firmata e notarizzata da Apple: si apre con un doppio clic. macOS chiede solo
 conferma perché è stata scaricata da Internet.

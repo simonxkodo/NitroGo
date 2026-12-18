@@ -23,13 +23,15 @@ Get the latest version from the **[Releases](../../releases/latest)** page:
 
 | System | File |
 |---|---|
-| macOS (Apple Silicon and Intel) | `NitroGo-<version>-macos-universal.zip` |
+| macOS (Apple Silicon and Intel) | `NitroGo-<version>-macos-universal.dmg` (also as `.zip`) |
 | Windows | `NitroGo-<version>-windows-amd64-setup.exe` (`arm64` only for PCs with an ARM processor) |
 | Command line | `nitrogo-<version>-<os>-<arch>` |
 
 Builds of the latest `main` are under *Actions* → latest *Build* run → *Artifacts*.
 
-### First launch on macOS
+### Installing on macOS
+
+Open the `.dmg` and drag **NitroGo** onto the **Applications** folder next to it.
 
 The app is signed and notarized by Apple: it opens with a double click. macOS only asks for
 confirmation because it was downloaded from the Internet.
