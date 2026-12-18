@@ -201,8 +201,13 @@ body.mobile input, body.mobile select, body.mobile textarea { font-size: 16px; }
    page's colour (see syncWindowColour in app.js): the top bar takes it too,
    so that nothing stands out at the edges. */
 body.mobile .topbar { background: var(--bg); }
-body.mobile .btn { padding: 9px 14px; }
-body.mobile .btn.small { padding: 7px 12px; font-size: 14px; }
+/* Phones: buttons at least 44 points high (Apple's minimum for a finger). */
+body.mobile .btn, body.mobile .btn.small { min-height: 44px; padding: 10px 16px; font-size: 16px; border-radius: 10px; }
+/* The buttons of a device share its width; the badges go below them. */
+body.mobile .peer-actions { gap: 8px; }
+body.mobile .peer-actions .btn { flex: 1 1 0; min-width: 0; }
+body.mobile .peer-actions .spacer { display: none; }
+body.mobile .t-actions { gap: 8px; }
 body.mobile .icon-btn { padding: 6px 8px; font-size: 16px; }
 body.mobile .topbar { padding: 12px 14px; padding-top: calc(12px + env(safe-area-inset-top)); }
 body.mobile main { padding: 14px 14px calc(24px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
