@@ -110,7 +110,13 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
   animation: spin .9s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+/* "Reduce motion" (macOS Accessibility, and the like elsewhere): no
+   spinning, but not a still ring either, which looks like a frozen app. A
+   slow fade in and out says "working" without motion. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: pulse 1.6s ease-in-out infinite; border-color: var(--accent); }
+}
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 
 .transfers { display: flex; flex-direction: column; gap: 8px; }
 .transfer { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
