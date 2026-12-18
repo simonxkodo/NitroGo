@@ -740,11 +740,45 @@ func (a *App) OpenDownloadDir() error {
 		// iOS: the Files app opens a folder through this URL scheme. On
 		// Android there is no equivalent; the interface says where files are.
 		if runtime.GOOS == "ios" {
+			// The Files app knows the folder by its real path: /var is a
+			// link to /private/var.
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = real
+			}
 			application.Mobile.OpenURL("shareddocuments://" + (&url.URL{Path: dir}).EscapedPath())
 		}
 		return nil
 	}
 	return openInFileManager(dir)
+}
+
+// ShowTransfer shows what a transfer received: on iOS in the system preview
+// (photos, videos, documents, with Share to save them to Photos or Files),
+// elsewhere the folder, in the file manager.
+func (a *App) ShowTransfer(id string) error {
+	a.mu.Lock()
+	var files []string
+	if t := a.transfers[id]; t != nil {
+		files = slices.Clone(t.view.Files)
+	}
+	a.mu.Unlock()
+	if len(files) == 0 {
+		return a.OpenDownloadDir()
+	}
+	if canPreview {
+		// Files deleted or moved since (from the Files app): skip them.
+		var there []string
+		for _, f := range files {
+			if st, err := os.Stat(f); err == nil && st.Mode().IsRegular() {
+				there = append(there, f)
+			}
+		}
+		if len(there) > 0 {
+			return previewFiles(there)
+		}
+		return a.OpenDownloadDir()
+	}
+	return a.ShowFile(files[0])
 }
 
 // ShowFile opens the folder that contains a received file.

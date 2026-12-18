@@ -27,7 +27,8 @@ extern void nitrogoPhotosPicked(char *paths);
 
 static NitroGoPhotoPicker *nitrogoPhotoPicker;
 
-static UIViewController *nitrogoTopViewController(void) {
+// Also used by preview_ios.m.
+UIViewController *nitrogoTopViewController(void) {
     UIWindow *window = nil;
     id<UIApplicationDelegate> appDelegate = UIApplication.sharedApplication.delegate;
     if ([appDelegate respondsToSelector:@selector(window)]) {

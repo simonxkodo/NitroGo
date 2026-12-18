@@ -476,7 +476,7 @@ function updateRow(r, tr) {
       }));
     }
     if (tr.state === "done" && tr.incoming && files.length) {
-      actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => showReceived(files[0]) }));
+      actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => showReceived(tr.id) }));
     }
     r.actions.replaceChildren(...actions);
   }
@@ -579,11 +579,12 @@ $("set-save").onclick = async () => {
 $("rename-btn").onclick = () => $("settings-btn").click();
 $("open-dir-btn").onclick = () => showReceived();
 
-// Opens the folder of received files. A phone has no file manager to open
-// (iOS opens the Files app; Android none): say where the files are.
-function showReceived(file) {
-  if (info.mobile) toast(t("mobile.savedIn", { where: info.savedIn }));
-  return attempt(() => (file ? go.ShowFile(file) : go.OpenDownloadDir()));
+// Shows what a transfer received (id), or the folder of received files.
+// iOS previews the files themselves; Android has no file manager to open,
+// so there the message says where the files are.
+function showReceived(id) {
+  if (info.mobile && !(id && info.platform === "ios")) toast(t("mobile.savedIn", { where: info.savedIn }));
+  return attempt(() => (id ? go.ShowTransfer(id) : go.OpenDownloadDir()));
 }
 
 document.addEventListener("keydown", (e) => {
