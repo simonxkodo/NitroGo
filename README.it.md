@@ -103,8 +103,9 @@ Limiti attuali sui telefoni:
 - l'app invia e riceve solo mentre è aperta in primo piano;
 - su iOS la ricerca automatica dei dispositivi richiede l'entitlement *multicast networking*,
   da chiedere ad Apple; fino ad allora i dispositivi si aggiungono con l'indirizzo IP;
-- i file da inviare si scelgono con il selettore di sistema (su iOS non include ancora la
-  libreria Foto); non si può ancora condividere verso NitroGo da altre app.
+- non si può ancora condividere verso NitroGo da altre app (il menu Condividi di sistema): i
+  file si scelgono dentro NitroGo, con "Foto…" (libreria Foto di iOS; foto e video vengono
+  convertiti in JPEG e H.264, apribili da qualunque computer) oppure "File…".
 
 ## La riga di comando
 

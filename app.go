@@ -364,6 +364,19 @@ func (a *App) ChooseAndSend(peerKey string, folders bool) (string, error) {
 	return a.send(peerKey, paths, a.mobile)
 }
 
+// ChoosePhotosAndSend shows the photo and video picker (iOS, where the
+// file picker does not reach the photo library) and sends the selection.
+func (a *App) ChoosePhotosAndSend(peerKey string) (string, error) {
+	paths, err := pickPhotos()
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", nil // closed without choosing
+	}
+	return a.send(peerKey, paths, true)
+}
+
 func (a *App) Transfers() []TransferView {
 	a.mu.Lock()
 	defer a.mu.Unlock()

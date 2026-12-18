@@ -121,7 +121,10 @@ function renderPeers() {
           el("div", { class: "peer-name", text: p.name, title: p.name }),
           el("div", { class: "peer-addr", text: sub }))),
       el("div", { class: "peer-actions" },
-        el("button", { class: "btn small", text: t("device.files"), onclick: (e) => { e.stopPropagation(); choose(p, false); } }),
+        // iOS: the file picker does not reach the photo library, so photos
+        // get their own button, first because they are what phones send most.
+        info.platform === "ios" ? el("button", { class: "btn small", text: t("device.photos"), onclick: (e) => { e.stopPropagation(); choosePhotos(p); } }) : null,
+        el("button", { class: "btn small" + (info.platform === "ios" ? " ghost" : ""), text: t("device.files"), onclick: (e) => { e.stopPropagation(); choose(p, false); } }),
         // Phones cannot pick a whole folder.
         info.mobile ? null : el("button", { class: "btn small ghost", text: t("device.folder"), onclick: (e) => { e.stopPropagation(); choose(p, true); } }),
         el("span", { class: "spacer" }),
@@ -141,6 +144,10 @@ async function refreshPeers() {
 
 async function choose(p, folders) {
   await attempt(() => go.ChooseAndSend(p.key, folders));
+}
+
+async function choosePhotos(p) {
+  await attempt(() => go.ChoosePhotosAndSend(p.key));
 }
 
 async function sendTo(p, files) {

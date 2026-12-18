@@ -104,8 +104,9 @@ Current limits on phones:
 - the app sends and receives only while it is open in the foreground;
 - on iOS, finding devices automatically needs Apple's *multicast networking* entitlement
   (to be requested from Apple); until then devices are added by IP address;
-- files to send are picked with the system file picker (on iOS this does not include the
-  Photos library yet); sharing to NitroGo from other apps is not there yet.
+- sharing to NitroGo from other apps (the system share sheet) is not there yet: files are
+  picked inside NitroGo, with "Photos…" (iOS photo library; photos and videos are converted
+  to JPEG and H.264 so any computer can open them) or "Files…".
 
 ## Command line
 

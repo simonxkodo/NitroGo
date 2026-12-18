@@ -91,16 +91,18 @@ func discardPickedFiles(paths []string) {
 			continue
 		}
 		_ = os.RemoveAll(p)
-		// Android puts each pick in its own numbered folder.
-		if dir := filepath.Dir(p); filepath.Base(filepath.Dir(dir)) == "wails-picker" {
-			_ = os.Remove(dir)
+		// Each pick has its own folder: <cache>/wails-picker/<n> on Android,
+		// <tmp>/nitrogo-photos/<id> for the iOS photo picker.
+		dir := filepath.Dir(p)
+		if parent := filepath.Base(filepath.Dir(dir)); parent == "wails-picker" || parent == "nitrogo-photos" {
+			_ = os.Remove(dir) // only succeeds once it is empty
 		}
 	}
 }
 
 func isTemporaryPath(p string) bool {
 	p = filepath.ToSlash(filepath.Clean(p))
-	for _, marker := range []string{"/wails-picker/", "/tmp/", "/cache/", "/Caches/", "-Inbox/"} {
+	for _, marker := range []string{"/wails-picker/", "/nitrogo-photos/", "/tmp/", "/cache/", "/Caches/", "-Inbox/"} {
 		if strings.Contains(p, marker) {
 			return true
 		}
