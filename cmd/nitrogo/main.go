@@ -117,7 +117,7 @@ func newDiscovery(cfg nitro.Config, transferPort, broadcastPort int) (*nitro.Dis
 
 func cmdReceive(args []string) error {
 	fs, common := newFlagSet("receive")
-	dir := fs.String("dir", "", "where received files are saved (default: from settings, ~/Downloads/NitroShare)")
+	dir := fs.String("dir", "", "where received files are saved (default: from settings, ~/Downloads/NitroGo)")
 	port := fs.Int("port", nitro.DefaultTransferPort, "TCP port for incoming transfers")
 	quiet := fs.Bool("no-announce", false, "do not announce this device on the network")
 	fs.Parse(args)

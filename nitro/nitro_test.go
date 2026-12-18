@@ -416,3 +416,33 @@ func TestParseTailscaleStatus(t *testing.T) {
 		t.Error("invalid JSON accepted")
 	}
 }
+
+func TestDownloadDirDefaults(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, _ := ConfigPath()
+
+	// New install: ~/Downloads/NitroGo, saved in the settings.
+	c, err := LoadConfig()
+	if err != nil || c.DownloadDir != filepath.Join(home, "Downloads", "NitroGo") {
+		t.Fatalf("new install: %q %v", c.DownloadDir, err)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "NitroGo") || !strings.Contains(string(data), "download_dir") {
+		t.Fatalf("default not saved: %s", data)
+	}
+
+	// Settings of an earlier version without the folder: keep NitroShare.
+	os.WriteFile(path, []byte(`{"uuid":"{old}","name":"Mac"}`), 0o644)
+	c, err = LoadConfig()
+	if err != nil || c.DownloadDir != filepath.Join(home, "Downloads", "NitroShare") {
+		t.Fatalf("earlier install: %q %v", c.DownloadDir, err)
+	}
+
+	// A folder chosen by the user is never changed.
+	os.WriteFile(path, []byte(`{"uuid":"{old}","name":"Mac","download_dir":"/data/ricevuti"}`), 0o644)
+	if c, _ = LoadConfig(); c.DownloadDir != "/data/ricevuti" {
+		t.Fatalf("chosen folder: %q", c.DownloadDir)
+	}
+}

@@ -93,8 +93,9 @@ Allegalo quando segnali un problema.
 La stessa app gira sui telefoni grazie al supporto mobile di Wails: stesso codice e stessa
 interfaccia, adattata agli schermi piccoli.
 
-- **Android:** l'APK viene prodotto dal workflow *Mobile* (Actions → Mobile → Run workflow →
-  artifact `android`) e allegato alle release. I file ricevuti finiscono in `Download/NitroGo`.
+- **Android:** l'APK viene prodotto dal workflow *Mobile*, da avviare a mano (Actions → Mobile →
+  Run workflow → artifact `android`); non viene ancora allegato alle release. I file ricevuti
+  finiscono in `Download/NitroGo`.
 - **iOS:** l'app si compila per il Simulatore; per gli iPhone veri (TestFlight) servono un
   certificato Apple Distribution e un profilo di provisioning, non ancora configurati. I file
   ricevuti compaiono nell'app File sotto *iPhone › NitroGo*.

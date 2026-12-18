@@ -94,8 +94,9 @@ Please attach it when reporting a problem.
 The same app runs on phones, built with Wails' mobile support: same code, same interface
 adapted to small screens.
 
-- **Android:** an APK is built by the *Mobile* workflow (Actions → Mobile → Run workflow →
-  artifact `android`) and attached to releases. Received files go to `Download/NitroGo`.
+- **Android:** an APK is built by the *Mobile* workflow, started by hand (Actions → Mobile →
+  Run workflow → artifact `android`); it is not attached to releases yet. Received files go
+  to `Download/NitroGo`.
 - **iOS:** the app builds for the Simulator; a build for real iPhones (TestFlight) needs an
   Apple Distribution certificate and a provisioning profile, not set up yet. Received files
   appear in the Files app under *On My iPhone › NitroGo*.

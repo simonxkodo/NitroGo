@@ -142,5 +142,5 @@ Section "Uninstall"
   DeleteRegValue HKCU "${RUN_KEY}" "${RUN_VALUE}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   ; Settings and received files are the user's: they are kept
-  ; (%AppData%\nitrogo and Downloads\NitroShare).
+  ; (%AppData%\nitrogo and Downloads\NitroGo).
 SectionEnd

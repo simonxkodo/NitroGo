@@ -69,8 +69,16 @@ func defaultDeviceName() string {
 	return "NitroGo"
 }
 
-// DefaultDownloadDir is ~/Downloads/NitroShare, as in NitroShare.
+// DefaultDownloadDir is where received files go on a new install:
+// ~/Downloads/NitroGo.
 func DefaultDownloadDir() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Downloads", "NitroGo")
+}
+
+// legacyDownloadDir is the default of NitroGo 0.1 (~/Downloads/NitroShare,
+// as in NitroShare). Installs that already had settings keep it.
+func legacyDownloadDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, "Downloads", "NitroShare")
 }
@@ -95,6 +103,7 @@ func LoadConfig() (Config, error) {
 			changed = true
 		}
 	}
+	existing := c.UUID != "" // settings from an earlier run
 	if c.UUID == "" {
 		c.UUID = newUUID()
 		changed = true
@@ -104,7 +113,15 @@ func LoadConfig() (Config, error) {
 		changed = true
 	}
 	if c.DownloadDir == "" {
-		c.DownloadDir = DefaultDownloadDir()
+		// Saved, so that a later change of the default never moves where
+		// an install puts files. Earlier installs that did not save it
+		// keep the folder they have been using.
+		if existing {
+			c.DownloadDir = legacyDownloadDir()
+		} else {
+			c.DownloadDir = DefaultDownloadDir()
+		}
+		changed = true
 	}
 	if changed {
 		if err := saveLocked(path, c); err != nil {

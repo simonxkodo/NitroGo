@@ -2,9 +2,14 @@ name: Mobile
 
 # Builds the phone apps with Wails (see Taskfile.yml).
 #
-# Started by hand (Actions > Mobile > Run workflow) or by a version tag.
+# Started by hand only (Actions > Mobile > Run workflow): the phone apps are
+# a preview and are not attached to releases yet. To build them for every
+# release again, add under "on:"
+#     push:
+#       tags: ["v*", "[0-9]*"]
+# and bring back a job that attaches the APK to the release.
 # The iOS job runs on a Mac, whose minutes count 10x on private
-# repositories, so by hand it only runs when asked for.
+# repositories, so it only runs when asked for.
 
 on:
   workflow_dispatch:
@@ -17,8 +22,6 @@ on:
         description: Build the iOS app (Mac runner)
         type: boolean
         default: false
-  push:
-    tags: ["v*", "[0-9]*"]
 
 permissions:
   contents: read
@@ -50,7 +53,7 @@ jobs:
 
   android:
     needs: version
-    if: github.event_name == 'push' || inputs.android
+    if: inputs.android
     runs-on: ubuntu-24.04
     env:
       NITROGO_VERSION: ${{ needs.version.outputs.version }}
@@ -109,7 +112,7 @@ jobs:
 
   ios:
     needs: version
-    if: github.event_name == 'push' || inputs.ios
+    if: inputs.ios
     # Intel runner: GitHub's Apple Silicon runners are often out of capacity.
     runs-on: macos-26-intel
     env:
@@ -132,26 +135,3 @@ jobs:
           ls -la bin bin/NitroGo.app
           plutil -p bin/NitroGo.app/Info.plist | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|NSLocalNetwork|UIFileSharing"
           codesign --verify --verbose bin/NitroGo.app
-
-  release:
-    if: github.event_name == 'push'
-    needs: [version, android]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: android
-          path: dist
-      - name: Attach the APK to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # The release is normally created on the GitHub website, which also
-          # creates the tag; create it if it is not there yet.
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --title "NitroGo ${{ needs.version.outputs.version }}" --generate-notes
-          fi
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber dist/*
