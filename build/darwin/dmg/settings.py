@@ -1,7 +1,8 @@
 # dmgbuild settings for the NitroGo disk image (see the macos job in
 # .github/workflows/build.yml):
 #
-#   dmgbuild -s build/darwin/dmg/settings.py -D app=out/NitroGo.app "NitroGo" NitroGo.dmg
+#   dmgbuild -s build/darwin/dmg/settings.py -D app=out/NitroGo.app \
+#            -D background=build/darwin/dmg/background.png "NitroGo" NitroGo.dmg
 #
 # The window shows NitroGo.app, an arrow and a link to Applications: drag
 # one onto the other to install. background@2x.png is picked up for Retina
@@ -23,7 +24,9 @@ symlinks = {"Applications": "/Applications"}
 hide_extensions = [app_name]
 
 icon = os.path.join(app, "Contents", "Resources", "icons.icns")  # volume icon
-background = os.path.join(os.path.dirname(os.path.abspath(__file__)), "background.png")
+# dmgbuild runs this file without __file__: the path comes from the command
+# line, relative to the repository root by default.
+background = defines.get("background", "build/darwin/dmg/background.png")  # noqa: F821
 
 window_rect = ((200, 160), (640, 400))
 default_view = "icon-view"

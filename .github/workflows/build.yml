@@ -231,7 +231,7 @@ jobs:
           "$RUNNER_TEMP/dmgbuild/bin/pip" install --quiet "dmgbuild==2.0.0"
           DMG="out/NitroGo-$VERSION-macos-universal.dmg"
           "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s build/darwin/dmg/settings.py \
-            -D app=out/NitroGo.app "NitroGo" "$DMG"
+            -D app=out/NitroGo.app -D background=build/darwin/dmg/background.png "NitroGo" "$DMG"
           if [ "${SIGNED:-}" = "1" ]; then
             codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
             codesign --verify --verbose=2 "$DMG"
