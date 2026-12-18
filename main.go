@@ -28,6 +28,13 @@ var trayIcon []byte
 var trayTemplateIcon []byte
 
 func main() {
+	// Started by the user (not at login): if NitroGo is already running, this
+	// copy hands its files over and quits; let the running one come to the
+	// front (Windows). Must happen before application.New, which does the
+	// hand-over.
+	if !startedHidden() {
+		allowForeground()
+	}
 	setupMobileStorage() // before anything reads the settings or opens the log
 	logger := openLog()
 	defer recoverFatal()
