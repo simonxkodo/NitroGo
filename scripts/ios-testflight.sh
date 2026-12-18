@@ -38,8 +38,16 @@ security import "$T/dist.p12" -k "$KEYCHAIN" -P "$IOS_DIST_CERTIFICATE_PASSWORD"
 rm -f "$T/dist.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
 security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+# Apple Distribution certificates are issued by the WWDR G3 intermediate,
+# which the runner may lack: without it the identity is not valid.
+curl -fsSL -o "$T/wwdr.cer" https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer
+security import "$T/wwdr.cer" -k "$KEYCHAIN" >/dev/null 2>&1 || true
+echo "Identities:"
+security find-identity -p codesigning "$KEYCHAIN" || true
 # The SHA-1 of the identity: unambiguous even with several certificates.
-IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple|iPhone) Distribution: ' | head -1 | awk '{print $2}')
+# ("|| true": with pipefail a grep finding nothing would end the script
+# before the error message below.)
+IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple|iPhone) Distribution: ' | head -1 | awk '{print $2}' || true)
 if [ -z "$IDENTITY" ]; then
   echo "::error::IOS_DIST_CERTIFICATE is not an 'Apple Distribution' certificate. Found:"
   security find-identity -v -p codesigning "$KEYCHAIN"
