@@ -39,6 +39,8 @@ jobs:
       - run: go test -race -count=1 ./...
       - name: Translations are complete
         run: node scripts/check-i18n.mjs
+      - name: Speed and time-left calculations
+        run: node scripts/test-rate.mjs
       - name: The app compiles on Linux
         run: go build -o /dev/null .
 

@@ -1,5 +1,6 @@
 import { Call, Events, Android } from "/wails/runtime.js";
-import { t, setLang, translatePage, LANGUAGES, LANGUAGE_NAMES } from "./i18n.js";
+import { t, setLang, getLang, translatePage, LANGUAGES, LANGUAGE_NAMES } from "./i18n.js";
+import { RateMeter, formatDuration } from "./rate.js";
 
 // Go methods of the App service.
 const go = new Proxy({}, { get: (_, name) => (...args) => Call.ByName(`main.App.${name}`, ...args) });
@@ -25,7 +26,10 @@ function human(n) {
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u[i];
+  // Decimal separator of the interface language: "4,8 MB" in Italian.
+  const digits = i === 0 ? 0 : n < 10 ? 1 : 0;
+  const num = new Intl.NumberFormat(getLang(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+  return num + " " + u[i];
 }
 
 // Shows a received file relative to the download folder.
@@ -184,14 +188,55 @@ $("add-form").onsubmit = async (e) => {
 const transfers = new Map(); // id -> view
 let offerShown = null;
 
+// Speed and time left of running transfers, and the average speed of those
+// that ended while the window was open.
+const meters = new Map(); // id -> RateMeter
+const summaries = new Map(); // id -> {seconds, speed}
+
+function measure(tr) {
+  const now = Date.now();
+  if (tr.state === "running") {
+    if (!meters.has(tr.id)) meters.set(tr.id, new RateMeter());
+    meters.get(tr.id).add(tr.done, now);
+    return;
+  }
+  const m = meters.get(tr.id);
+  if (!m) return;
+  meters.delete(tr.id);
+  if (tr.state === "done") {
+    m.add(tr.size, now);
+    const avg = m.average(now);
+    if (avg) summaries.set(tr.id, avg);
+  }
+}
+
+// rateText is " · 12,4 MB/s · still 3 min" for a running transfer, or "".
+function rateText(tr) {
+  const m = meters.get(tr.id);
+  if (!m) return "";
+  const now = Date.now();
+  if (m.stalled(now)) return " · " + t("transfer.stalled");
+  const speed = m.speed(now);
+  if (speed <= 0) return "";
+  const eta = m.eta(tr.size, now);
+  return " · " + (eta === null
+    ? t("transfer.speed", { speed: human(speed) })
+    : t("transfer.rate", { speed: human(speed), eta: formatDuration(eta) }));
+}
+
 function transferLine(tr) {
   const what = `${items(tr.items)}, ${human(tr.size)}`;
   switch (tr.state) {
     case "running": {
       const pct = tr.size ? Math.floor((tr.done / tr.size) * 100) : 0;
-      return { text: t("transfer.progress", { pct, done: human(tr.done), size: human(tr.size) }), cls: "" };
+      return { text: t("transfer.progress", { pct, done: human(tr.done), size: human(tr.size) }) + rateText(tr), cls: "" };
     }
-    case "done": return { text: t("transfer.done", { what }), cls: "ok" };
+    case "done": {
+      const s = summaries.get(tr.id);
+      return s
+        ? { text: t("transfer.doneRate", { what, time: formatDuration(s.seconds, false), speed: human(s.speed) }), cls: "ok" }
+        : { text: t("transfer.done", { what }), cls: "ok" };
+    }
     case "error": return { text: t("transfer.error", { error: tr.error }), cls: "err" };
     case "waiting": return { text: `${t("transfer.waiting")} · ${what}`, cls: "" };
     case "refused": return { text: `${tr.error || t("transfer.refused")} · ${what}`, cls: "err" };
@@ -239,6 +284,7 @@ function renderTransfers() {
 }
 
 function onTransfer(tr) {
+  measure(tr);
   transfers.set(tr.id, tr);
   renderTransfers();
   if (tr.state === "waiting") showOffer(tr);
@@ -359,4 +405,6 @@ await refreshPeers();
 const queued = await go.PendingSend();
 if (queued?.length) setPending(queued);
 setInterval(refreshPeers, 2000);
+// Keep speed and time left current when updates pause (a stalled transfer).
+setInterval(() => { if (meters.size) renderTransfers(); }, 1000);
 setInterval(loadInfo, 15000);

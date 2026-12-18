@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"os"
 	"os/signal"
@@ -329,8 +330,29 @@ func (p *progress) set(done int64) {
 	pct := int(p.cur * 100 / p.total)
 	if pct != p.lastPct {
 		p.lastPct = pct
-		fmt.Fprintf(os.Stderr, "\r  %3d%%  %s / %s  %s", pct, nitro.HumanBytes(p.cur), nitro.HumanBytes(p.total), p.label)
+		rate := ""
+		// Average since the start: after 2 seconds it is a fair estimate.
+		if secs := time.Since(p.start).Seconds(); secs >= 2 && p.cur > 0 {
+			speed := float64(p.cur) / secs
+			// Rounded up: better to finish early than late.
+			left := time.Duration(math.Ceil(float64(p.total-p.cur)/speed)) * time.Second
+			rate = fmt.Sprintf("  %s/s, %s left", nitro.HumanBytes(int64(speed)), shortDuration(left))
+		}
+		// Pad with spaces: the line is rewritten in place and may get shorter.
+		fmt.Fprintf(os.Stderr, "\r  %3d%%  %s / %s  %s%s    ", pct, nitro.HumanBytes(p.cur), nitro.HumanBytes(p.total), p.label, rate)
 	}
+}
+
+// shortDuration writes 8s, 4m10s, 1h5m.
+func shortDuration(d time.Duration) string {
+	d = d.Round(time.Second)
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
 func (p *progress) done() {
