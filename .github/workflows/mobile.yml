@@ -27,6 +27,10 @@ on:
         description: Build the iOS app for iPhones and upload it to TestFlight
         type: boolean
         default: false
+      upload:
+        description: "With testflight: send the build to App Store Connect (off: only build and sign)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -157,6 +161,7 @@ jobs:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          UPLOAD: ${{ inputs.upload && '1' || '0' }}
         run: |
           rm -rf bin/NitroGo.app
           scripts/ios-testflight.sh

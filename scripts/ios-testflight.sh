@@ -11,7 +11,8 @@
 #                                  the App Store Connect API key also used to
 #                                  notarize the Mac app
 #   NITROGO_VERSION, NITROGO_BUILD version (0.3.0) and build number (grows)
-# With UPLOAD=0 it stops after checking the .ipa.
+# With UPLOAD=0 it stops once the .ipa is built and signed: Apple's checks
+# and the upload need the app to exist in App Store Connect.
 set -euo pipefail
 
 BUNDLE_ID=com.kodobeat.nitrogo
@@ -110,12 +111,12 @@ printf '%s' "$NOTARY_KEY" | base64 --decode > "$KEY"
 trap 'rm -f "$KEY"; security delete-keychain "$KEYCHAIN" 2>/dev/null || true' EXIT
 auth=(--apiKey "$NOTARY_KEY_ID" --apiIssuer "$NOTARY_ISSUER_ID")
 
-echo "Validating..."
-xcrun altool --validate-app -f "$OUT" -t ios "${auth[@]}"
 if [ "${UPLOAD:-1}" = "0" ]; then
-  echo "UPLOAD=0: not uploaded."
+  echo "UPLOAD=0: built and signed, not sent to Apple."
   exit 0
 fi
+echo "Validating..."
+xcrun altool --validate-app -f "$OUT" -t ios "${auth[@]}"
 echo "Uploading $NITROGO_VERSION ($NITROGO_BUILD)..."
 xcrun altool --upload-app -f "$OUT" -t ios "${auth[@]}"
 echo "Uploaded. App Store Connect processes it in 5-30 minutes; then it is in TestFlight."
