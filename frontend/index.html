@@ -66,6 +66,22 @@
     </div>
   </div>
 
+  <!-- send a text -->
+  <div class="modal hidden" id="text-modal">
+    <div class="dialog wide">
+      <h3 id="text-title"></h3>
+      <textarea id="text-input" rows="7" spellcheck="false" data-i18n-placeholder="text.placeholder"></textarea>
+      <div class="text-meta">
+        <button class="btn small ghost" id="text-paste" data-i18n="text.paste"></button>
+        <span id="text-size" class="text-size"></span>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn ghost" id="text-cancel" data-i18n="settings.cancel"></button>
+        <button class="btn" id="text-send" data-i18n="text.send" data-i18n-title="text.sendKey"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- settings -->
   <div class="modal hidden" id="settings-modal">
     <div class="dialog wide">
@@ -95,6 +111,10 @@
           <span data-i18n="settings.convert"></span>
           <small class="check-note" data-i18n="settings.convertNote"></small>
         </span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="set-autocopy">
+        <span data-i18n="settings.autoCopy"></span>
       </label>
       <label class="check">
         <input type="checkbox" id="set-auto">

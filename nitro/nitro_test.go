@@ -229,7 +229,7 @@ func TestRefusedTransfer(t *testing.T) {
 	var asked Transfer
 	r.Confirm = func(tr Transfer) bool { asked = tr; return false }
 	finished := make(chan error, 1)
-	r.Finished = func(_ Transfer, _ []string, err error) { finished <- err }
+	r.Finished = func(_ Transfer, _ Received, err error) { finished <- err }
 	go r.Serve(ln)
 
 	src := t.TempDir()
@@ -259,7 +259,7 @@ func TestCancelSend(t *testing.T) {
 	defer ln.Close()
 	r := NewReceiver(dst)
 	finished := make(chan error, 1)
-	r.Finished = func(_ Transfer, _ []string, err error) { finished <- err }
+	r.Finished = func(_ Transfer, _ Received, err error) { finished <- err }
 	go r.Serve(ln)
 
 	src := t.TempDir()
@@ -483,5 +483,126 @@ func TestCancelWhileBlocked(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Send did not return after cancel")
+	}
+}
+
+// Text between NitroGo devices: shown, not saved, and announced as text.
+func TestSendText(t *testing.T) {
+	dst := t.TempDir()
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	r := NewReceiver(dst)
+	var asked Transfer
+	r.Confirm = func(tr Transfer) bool { asked = tr; return true }
+	got := make(chan Received, 1)
+	r.Finished = func(_ Transfer, g Received, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		got <- g
+	}
+	go r.Serve(ln)
+
+	text := "Ciao! Il link è https://example.com/π\nseconda riga"
+	it, err := TextItem(text, time.Date(2026, 12, 18, 10, 32, 5, 0, time.Local))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.name != "Text 2026-12-18 10.32.05.txt" {
+		t.Fatalf("name %q (must be valid on Windows: no colons)", it.name)
+	}
+	if err := Send(context.Background(), ln.Addr().String(), "Mac", []Item{it}, it.size, nil); err != nil {
+		t.Fatal(err)
+	}
+	g := <-got
+	if !asked.Text {
+		t.Error("the receiver was not told it is text")
+	}
+	if len(g.Texts) != 1 || g.Texts[0] != text || len(g.Files) != 0 {
+		t.Fatalf("received %+v", g)
+	}
+	if entries, _ := os.ReadDir(dst); len(entries) != 0 {
+		t.Fatalf("text was saved as a file: %v", entries)
+	}
+}
+
+// What an older receiver (NitroShare) sees: an ordinary file item, so it
+// saves the text as a .txt file.
+func TestTextIsAnOrdinaryFileForNitroShare(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	headers := make(chan []map[string]any, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		var hs []map[string]any
+		for i := 0; i < 3; i++ { // transfer header, item header, data
+			p, err := readPacket(c)
+			if err != nil {
+				break
+			}
+			if p.Type == packetJSON {
+				var m map[string]any
+				json.Unmarshal(p.Data, &m)
+				hs = append(hs, m)
+			}
+		}
+		writePacket(c, packetSuccess, nil)
+		headers <- hs
+	}()
+	it, _ := TextItem("hello", time.Now())
+	if err := Send(context.Background(), ln.Addr().String(), "Mac", []Item{it}, it.size, nil); err != nil {
+		t.Fatal(err)
+	}
+	hs := <-headers
+	if len(hs) != 2 {
+		t.Fatalf("headers: %v", hs)
+	}
+	item := hs[1]
+	// The fields NitroShare 0.3 requires, with numbers as strings.
+	for _, k := range []string{"name", "directory", "created", "last_modified", "last_read", "size"} {
+		if _, ok := item[k]; !ok {
+			t.Errorf("item header lacks %q: %v", k, item)
+		}
+	}
+	if item["directory"] != false || item["size"] != "5" || !strings.HasSuffix(item["name"].(string), ".txt") {
+		t.Errorf("item header: %v", item)
+	}
+}
+
+func TestTextLimits(t *testing.T) {
+	if _, err := TextItem("", time.Now()); err == nil {
+		t.Error("empty text accepted")
+	}
+	if _, err := TextItem(strings.Repeat("x", MaxText+1), time.Now()); err == nil {
+		t.Error("text over the limit accepted")
+	}
+	if _, err := TextItem(strings.Repeat("x", MaxText), time.Now()); err != nil {
+		t.Errorf("text at the limit refused: %v", err)
+	}
+}
+
+// Texts are kept in memory, so the limit is for the whole transfer: many
+// texts of 1 MB each must not get through.
+func TestTextTotalLimit(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	r := NewReceiver(t.TempDir())
+	r.Confirm = func(Transfer) bool { return true }
+	failed := make(chan error, 1)
+	r.Finished = func(_ Transfer, _ Received, err error) { failed <- err }
+	go r.Serve(ln)
+
+	part := strings.Repeat("x", MaxText/2+1)
+	a, _ := TextItem(part, time.Now())
+	b, _ := TextItem(part, time.Now())
+	if err := Send(context.Background(), ln.Addr().String(), "Mac", []Item{a, b}, 2*a.size, nil); err == nil {
+		t.Error("the sender was not told the transfer failed")
+	}
+	if err := <-failed; err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Fatalf("receiver error %v, want text too long", err)
 	}
 }

@@ -68,6 +68,10 @@ type TransferView struct {
 	// Ended: when the transfer finished, in any way. Unix milliseconds.
 	Began int64 `json:"began,omitempty"`
 	Ended int64 `json:"ended,omitempty"`
+	// IsText: the transfer carries text (NitroGo only), not files; Text is
+	// the text received or sent, once the transfer is over.
+	IsText bool   `json:"isText,omitempty"`
+	Text   string `json:"text,omitempty"`
 }
 
 type PeerView struct {
@@ -101,6 +105,7 @@ type InfoView struct {
 	AutoAccept  bool   `json:"autoAccept"`
 	// ConvertPhotos: iOS, convert picked photos and videos to JPEG / H.264.
 	ConvertPhotos bool     `json:"convertPhotos"`
+	AutoCopyText  bool     `json:"autoCopyText"`
 	Autostart     bool     `json:"autostart"`
 	Port          int      `json:"port"`
 	Addresses     []string `json:"addresses"`
@@ -170,7 +175,7 @@ func (a *App) start(ctx context.Context) {
 	}
 	r.Confirm = a.confirmIncoming
 	r.Progress = func(t nitro.Transfer, done int64) { a.progress(t.ID, done) }
-	r.Finished = func(t nitro.Transfer, files []string, err error) {
+	r.Finished = func(t nitro.Transfer, got nitro.Received, err error) {
 		a.mu.Lock()
 		if _, ok := a.transfers[t.ID]; !ok {
 			// Failed before the header was read: nothing was shown yet.
@@ -178,7 +183,11 @@ func (a *App) start(ctx context.Context) {
 			return
 		}
 		a.mu.Unlock()
-		a.finish(t.ID, files, err)
+		text := strings.Join(got.Texts, "\n\n")
+		a.finishText(t.ID, got.Files, text, err)
+		if err == nil && text != "" {
+			a.receivedText(t.Peer, text)
+		}
 	}
 	go func() {
 		<-ctx.Done()
@@ -258,9 +267,9 @@ func (a *App) Info() InfoView {
 		Lang: a.lang, Language: a.cfg.Language, System: resolveLanguage(""),
 		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
 		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
-		ConvertPhotos: a.cfg.ConvertPhotos,
-		Autostart:     a.cfg.Autostart != nil && *a.cfg.Autostart,
-		Port:          a.port, Addresses: nitro.LocalIPv4s(), Version: version,
+		ConvertPhotos: a.cfg.ConvertPhotos, AutoCopyText: a.cfg.AutoCopyText,
+		Autostart: a.cfg.Autostart != nil && *a.cfg.Autostart,
+		Port:      a.port, Addresses: nitro.LocalIPv4s(), Version: version,
 		Warnings: warnings,
 	}
 }
@@ -372,6 +381,91 @@ func (a *App) send(peerKey string, paths []string, discard bool) (string, error)
 	if len(paths) == 0 {
 		return "", errors.New(a.t("err.nothingToSend"))
 	}
+	target, err := a.target(peerKey)
+	if err != nil {
+		cleanup()
+		return "", err
+	}
+	items, total, err := nitro.CollectItems(paths)
+	if err != nil {
+		cleanup()
+		return "", err
+	}
+	return a.startSend(target, items, total, "", cleanup), nil
+}
+
+// SendText sends a text. NitroGo shows it, with buttons to copy it and to
+// open its link; NitroShare saves it as a .txt file.
+func (a *App) SendText(peerKey, text string) (string, error) {
+	if strings.TrimSpace(text) == "" {
+		return "", errors.New(a.t("err.noText"))
+	}
+	if len(text) > nitro.MaxText {
+		return "", errors.New(a.t("err.textTooLong"))
+	}
+	target, err := a.target(peerKey)
+	if err != nil {
+		return "", err
+	}
+	it, err := nitro.TextItem(text, time.Now())
+	if err != nil {
+		return "", err
+	}
+	return a.startSend(target, []nitro.Item{it}, int64(len(text)), text, func() {}), nil
+}
+
+// ClipboardText returns the text on the clipboard ("" if there is none).
+func (a *App) ClipboardText() string {
+	text, _ := a.app.Clipboard.Text()
+	return text
+}
+
+// CopyText puts the text of a transfer on the clipboard.
+func (a *App) CopyText(id string) bool {
+	a.mu.Lock()
+	t := a.transfers[id]
+	text := ""
+	if t != nil {
+		text = t.view.Text
+	}
+	a.mu.Unlock()
+	return text != "" && a.app.Clipboard.SetText(text)
+}
+
+// OpenLink opens a web address found in a text. Only http and https: a
+// text from someone else must not start other programs.
+func (a *App) OpenLink(link string) error {
+	u, err := url.Parse(link)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New(a.t("err.badLink"))
+	}
+	if a.mobile {
+		application.Mobile.OpenURL(u.String())
+		return nil
+	}
+	return a.app.Browser.OpenURL(u.String())
+}
+
+func (a *App) SetAutoCopyText(on bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.AutoCopyText = on
+	return nitro.SaveConfig(a.cfg)
+}
+
+// receivedText copies a received text, if so set, and tells the frontend.
+func (a *App) receivedText(peer, text string) {
+	a.mu.Lock()
+	auto := a.cfg.AutoCopyText
+	a.mu.Unlock()
+	copied := auto && a.app != nil && a.app.Clipboard.SetText(text)
+	if a.app != nil {
+		a.app.Event.Emit("text", map[string]any{"peer": peer, "copied": copied})
+	}
+}
+
+// target finds a device by its key, ready to receive.
+func (a *App) target(peerKey string) (*PeerView, error) {
 	var target *PeerView
 	for _, p := range a.Peers() {
 		if p.Key == peerKey {
@@ -380,19 +474,16 @@ func (a *App) send(peerKey string, paths []string, discard bool) (string, error)
 		}
 	}
 	if target == nil {
-		cleanup()
-		return "", errors.New(a.t("err.peerGone"))
+		return nil, errors.New(a.t("err.peerGone"))
 	}
 	if target.TLS {
-		cleanup()
-		return "", errors.New(a.t("err.peerTLS", target.Name))
+		return nil, errors.New(a.t("err.peerTLS", target.Name))
 	}
-	items, total, err := nitro.CollectItems(paths)
-	if err != nil {
-		cleanup()
-		return "", err
-	}
+	return target, nil
+}
 
+// startSend starts sending items; text is set when they are a text.
+func (a *App) startSend(target *PeerView, items []nitro.Item, total int64, text string, cleanup func()) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	id := fmt.Sprintf("out%d", time.Now().UnixNano())
 	a.mu.Lock()
@@ -400,6 +491,7 @@ func (a *App) send(peerKey string, paths []string, discard bool) (string, error)
 	a.addLocked(&transferState{cancel: cancel, view: TransferView{
 		ID: id, Peer: target.Name, Addr: target.Addr, Items: len(items), Size: total,
 		State: "running", Started: time.Now().UnixMilli(), Began: time.Now().UnixMilli(),
+		IsText: text != "", Text: text,
 	}})
 	a.mu.Unlock()
 	a.emit(id, true)
@@ -410,7 +502,7 @@ func (a *App) send(peerKey string, paths []string, discard bool) (string, error)
 		cleanup()
 		a.finish(id, nil, err)
 	}()
-	return id, nil
+	return id
 }
 
 // ChooseAndSend shows a file (or folder) picker and sends the selection.
@@ -664,6 +756,7 @@ func (a *App) confirmIncoming(t nitro.Transfer) bool {
 	st := &transferState{view: TransferView{
 		ID: t.ID, Incoming: true, Peer: t.Peer, Addr: t.Addr, Items: t.Items, Size: t.Size,
 		State: "running", Started: time.Now().UnixMilli(), Dir: a.cfg.DownloadDir,
+		IsText: t.Text,
 	}}
 	if auto {
 		st.view.Began = st.view.Started
@@ -709,6 +802,11 @@ func (a *App) progress(id string, done int64) {
 }
 
 func (a *App) finish(id string, files []string, err error) {
+	a.finishText(id, files, "", err)
+}
+
+// finishText ends a transfer; text is what was received, if any.
+func (a *App) finishText(id string, files []string, text string, err error) {
 	a.mu.Lock()
 	t := a.transfers[id]
 	if t == nil {
@@ -717,6 +815,9 @@ func (a *App) finish(id string, files []string, err error) {
 	}
 	t.answer = nil
 	t.view.Files = files
+	if text != "" {
+		t.view.Text = text
+	}
 	t.view.Ended = time.Now().UnixMilli()
 	var re *nitro.RemoteError
 	switch {

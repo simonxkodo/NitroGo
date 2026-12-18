@@ -150,6 +150,7 @@ function renderPeers() {
         el("button", { class: "btn small" + (info.platform === "ios" ? " ghost" : ""), text: t("device.files"), onclick: (e) => { e.stopPropagation(); choose(p, false); } }),
         // Phones cannot pick a whole folder.
         info.mobile ? null : el("button", { class: "btn small ghost", text: t("device.folder"), onclick: (e) => { e.stopPropagation(); choose(p, true); } }),
+        el("button", { class: "btn small ghost", text: t("device.text"), onclick: (e) => { e.stopPropagation(); openText(p); } }),
         el("span", { class: "spacer" }),
         p.tailscale ? el("span", { class: "badge", text: "Tailscale", title: t("device.tailscale") }) : null,
         p.tls ? el("span", { class: "badge", text: "TLS", title: t("device.tls") }) : null,
@@ -178,6 +179,65 @@ async function choosePhotos(p) {
 async function sendTo(p, files) {
   setPending(null);
   await attempt(() => go.SendPaths(p.key, files));
+}
+
+// ---------- texts ----------
+
+const MAX_TEXT = 1 << 20; // as nitro.MaxText
+let textPeer = null;
+
+function openText(p, text = "") {
+  textPeer = p;
+  $("text-title").textContent = t("text.title", { peer: p.name });
+  $("text-input").value = text;
+  textSize();
+  $("text-modal").classList.remove("hidden");
+  $("text-input").focus();
+}
+function closeText() {
+  textPeer = null;
+  $("text-modal").classList.add("hidden");
+}
+const utf8 = new TextEncoder();
+function textSize() {
+  const n = utf8.encode($("text-input").value).length;
+  const box = $("text-size");
+  box.textContent = n ? (n > MAX_TEXT ? t("text.tooLong") : human(n)) : "";
+  box.classList.toggle("err", n > MAX_TEXT);
+  $("text-send").disabled = !$("text-input").value.trim() || n > MAX_TEXT;
+}
+async function sendText() {
+  if (!textPeer || $("text-send").disabled) return;
+  const ok = await attempt(() => go.SendText(textPeer.key, $("text-input").value));
+  if (ok) closeText();
+}
+$("text-input").addEventListener("input", textSize);
+$("text-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendText(); }
+});
+$("text-send").onclick = sendText;
+$("text-cancel").onclick = closeText;
+$("text-paste").onclick = async () => {
+  const text = await attempt(() => go.ClipboardText());
+  if (!text) { toast(t("text.clipboardEmpty"), true); return; }
+  const box = $("text-input");
+  // Paste where the cursor is, as Ctrl+V would.
+  box.setRangeText(text, box.selectionStart, box.selectionEnd, "end");
+  box.focus();
+  textSize();
+};
+
+// The first web link in a text, without the punctuation that usually ends
+// a sentence after it.
+function firstLink(text) {
+  const m = /\bhttps?:\/\/[^\s<>"'`]+/i.exec(text || "");
+  if (!m) return null;
+  let link = m[0].replace(/[.,;:!?'"]+$/, "");
+  // A closing bracket belongs to the link only if it opened one.
+  for (const [open, close] of [["(", ")"], ["[", "]"]]) {
+    while (link.endsWith(close) && link.split(open).length < link.split(close).length) link = link.slice(0, -1);
+  }
+  return link;
 }
 
 function setPending(files) {
@@ -271,7 +331,7 @@ function whenText(ms) {
 }
 
 function transferLine(tr) {
-  const what = `${items(tr.items)}, ${human(tr.size)}`;
+  const what = tr.isText ? t("transfer.textWhat", { size: human(tr.size) }) : `${items(tr.items)}, ${human(tr.size)}`;
   switch (tr.state) {
     case "running": {
       const pct = tr.size ? Math.floor((tr.done / tr.size) * 100) : 0;
@@ -343,13 +403,16 @@ function createRow() {
     actions: el("span", { class: "t-actions" }),
     fill: el("div"),
     files: el("ul", { class: "files" }),
+    previewText: el("div"),
     actionsKey: null,
     filesKey: null,
   };
+  r.preview = el("div", { class: "text-preview" }, r.previewText);
+  r.preview.hidden = true;
   r.bar = el("div", { class: "bar" }, r.fill);
   r.root = el("div", { class: "transfer" },
     el("div", { class: "t-row" }, r.dir, el("div", { class: "t-main" }, r.title, r.sub), r.actions),
-    r.bar, r.files);
+    r.bar, r.files, r.preview);
   return r;
 }
 
@@ -372,7 +435,8 @@ function updateRow(r, tr) {
 
   // Buttons: rebuilt only when what they offer changes.
   const files = tr.files || [];
-  const actionsKey = [tr.state, tr.incoming, files.length > 0, canceling.has(tr.id), getLang()].join("|");
+  const link = firstLink(tr.text);
+  const actionsKey = [tr.state, tr.incoming, files.length > 0, canceling.has(tr.id), !!tr.text, link, getLang()].join("|");
   if (actionsKey !== r.actionsKey) {
     r.actionsKey = actionsKey;
     const actions = [];
@@ -392,11 +456,24 @@ function updateRow(r, tr) {
       actions.push(el("button", { class: "btn small ghost", text: t("transfer.decline"), onclick: () => go.Respond(tr.id, false) }));
       actions.push(el("button", { class: "btn small", text: t("transfer.accept"), onclick: () => go.Respond(tr.id, true) }));
     }
+    if (tr.text && (tr.state === "done" || !tr.incoming)) {
+      if (link) actions.push(el("button", { class: "btn small ghost", text: t("transfer.openLink"), title: link, onclick: () => attempt(() => go.OpenLink(link)) }));
+      actions.push(el("button", {
+        class: "btn small" + (tr.incoming ? "" : " ghost"), text: t("transfer.copy"),
+        onclick: async () => { if (await attempt(() => go.CopyText(tr.id))) toast(t("toast.copied")); },
+      }));
+    }
     if (tr.state === "done" && tr.incoming && files.length) {
       actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => showReceived(files[0]) }));
     }
     r.actions.replaceChildren(...actions);
   }
+
+  // A text is shown in the row: the beginning of it, at most four lines.
+  const preview = (tr.text || "").slice(0, 1000);
+  setText(r.previewText, preview);
+  r.preview.hidden = !preview;
+  r.preview.title = preview.length < 1000 ? "" : t("transfer.textCut");
 
   const filesKey = files.length ? [tr.dir, getLang(), ...files.slice(0, 3), files.length].join("\n") : "";
   if (filesKey !== r.filesKey) {
@@ -415,12 +492,14 @@ function onTransfer(tr) {
   renderTransfers();
   if (tr.state === "waiting") showOffer(tr);
   else if (offerShown === tr.id) hideOffer();
-  if (tr.state === "done" && tr.incoming) toast(t("toast.received", { n: tr.items, peer: tr.peer }));
+  // Texts have their own message (see the "text" event): it says whether
+  // the text was copied.
+  if (tr.state === "done" && tr.incoming && !tr.isText) toast(t("toast.received", { n: tr.items, peer: tr.peer }));
 }
 
 function showOffer(tr) {
   offerShown = tr.id;
-  $("offer-text").textContent = t("offer.text", {
+  $("offer-text").textContent = t(tr.isText ? "offer.textText" : "offer.text", {
     peer: tr.peer, ip: tr.addr.replace(/:\d+$/, ""), items: items(tr.items), size: human(tr.size),
   });
   $("offer-modal").classList.remove("hidden");
@@ -455,6 +534,7 @@ $("settings-btn").onclick = async () => {
   $("set-auto").checked = info.autoAccept;
   $("set-autostart").checked = info.autostart;
   $("set-convert").checked = info.convertPhotos;
+  $("set-autocopy").checked = info.autoCopyText;
   fillLanguages();
   $("about").textContent = t("settings.about", { version: info.version, id: info.uuid });
   $("settings-modal").classList.remove("hidden");
@@ -471,6 +551,7 @@ $("set-save").onclick = async () => {
     await go.SetAutoAccept($("set-auto").checked);
     if ($("set-autostart").checked !== info.autostart) await go.SetAutostart($("set-autostart").checked);
     if ($("set-convert").checked !== info.convertPhotos) await go.SetConvertPhotos($("set-convert").checked);
+    if ($("set-autocopy").checked !== info.autoCopyText) await go.SetAutoCopyText($("set-autocopy").checked);
     if ($("set-lang").value !== (info.language || "")) await go.SetLanguage($("set-lang").value);
     return true;
   });
@@ -492,6 +573,7 @@ function showReceived(file) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     $("settings-modal").classList.add("hidden");
+    closeText();
     if (pendingFiles) setPending(null);
   }
 });
@@ -507,6 +589,7 @@ Events.On("dropped", (ev) => {
   else setPending(files);
 });
 Events.On("error", (ev) => toast(String(ev.data), true));
+Events.On("text", (ev) => toast(t(ev.data?.copied ? "toast.textCopied" : "toast.textReceived", { peer: ev.data?.peer ?? "" })));
 // "Send with NitroGo" from the system (right-click menu, Send To, Open With,
 // Services): always ask which device, even if there is only one.
 Events.On("send-request", (ev) => { if (ev.data?.length) setPending(ev.data); });

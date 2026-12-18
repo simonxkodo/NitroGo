@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -26,6 +27,14 @@ type Transfer struct {
 	Addr     string `json:"addr"`
 	Items    int    `json:"items"`
 	Size     int64  `json:"size"`
+	Text     bool   `json:"text"` // the sender says it is text (NitroGo only)
+}
+
+// Received is what an incoming transfer brought: files saved in the
+// download folder, and texts (from NitroGo), which are not saved.
+type Received struct {
+	Files []string
+	Texts []string
 }
 
 var transferSeq atomic.Int64
@@ -45,8 +54,9 @@ type Receiver struct {
 	Confirm func(t Transfer) bool
 	// Progress is called after each chunk with the bytes received so far.
 	Progress func(t Transfer, done int64)
-	// Finished is called once per connection with the saved files or an error.
-	Finished func(t Transfer, files []string, err error)
+	// Finished is called once per connection with what was received (also
+	// what arrived before an error).
+	Finished func(t Transfer, got Received, err error)
 }
 
 func NewReceiver(dir string) *Receiver {
@@ -65,9 +75,9 @@ func (r *Receiver) Serve(ln net.Listener) error {
 		go func() {
 			defer c.Close()
 			t := Transfer{ID: newTransferID(), Incoming: true, Addr: c.RemoteAddr().String(), Peer: "?"}
-			files, err := r.handle(c, &t)
+			got, err := r.handle(c, &t)
 			if r.Finished != nil {
-				r.Finished(t, files, err)
+				r.Finished(t, got, err)
 			}
 		}()
 	}
@@ -82,7 +92,7 @@ func (d deadlineReader) Read(p []byte) (int, error) {
 
 // handle runs one incoming transfer. On failure it tells the sender why
 // with an Error packet, as NitroShare does.
-func (r *Receiver) handle(c net.Conn, t *Transfer) (received []string, err error) {
+func (r *Receiver) handle(c net.Conn, t *Transfer) (got Received, err error) {
 	var cur *incomingFile
 	defer func() {
 		if cur != nil {
@@ -98,21 +108,19 @@ func (r *Receiver) handle(c net.Conn, t *Transfer) (received []string, err error
 		Name  string  `json:"name"`
 		Size  flexInt `json:"size"`
 		Count flexInt `json:"count"`
+		Text  bool    `json:"nitrogo_text"`
 	}
 	if err := readJSON(in, &hdr); err != nil {
-		return nil, fmt.Errorf("unable to read transfer header: %w", err)
+		return got, fmt.Errorf("unable to read transfer header: %w", err)
 	}
-	t.Peer, t.Size, t.Items = hdr.Name, int64(hdr.Size), int(hdr.Count)
+	t.Peer, t.Size, t.Items, t.Text = hdr.Name, int64(hdr.Size), int(hdr.Count), hdr.Text
 
 	if r.Confirm != nil && !r.Confirm(*t) {
-		return nil, ErrRefused
+		return got, ErrRefused
 	}
 
 	dir := r.Dir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	var done int64
+	var done, textBytes int64
 
 	for remaining := int64(hdr.Count); remaining > 0; remaining-- {
 		var item struct {
@@ -120,49 +128,67 @@ func (r *Receiver) handle(c net.Conn, t *Transfer) (received []string, err error
 			Directory    bool    `json:"directory"`
 			LastModified flexInt `json:"last_modified"`
 			Size         flexInt `json:"size"`
+			Text         bool    `json:"nitrogo_text"`
 		}
 		if err := readJSON(in, &item); err != nil {
-			return received, fmt.Errorf("unable to read item header: %w", err)
+			return got, fmt.Errorf("unable to read item header: %w", err)
+		}
+		if item.Text && !item.Directory {
+			// Texts are kept in memory: at most MaxText in all, not per item.
+			if int64(item.Size) > MaxText-textBytes {
+				return got, fmt.Errorf("text too long (%s)", HumanBytes(textBytes+int64(item.Size)))
+			}
+			textBytes += int64(item.Size)
+			text, err := r.readText(in, int64(item.Size), &done, t)
+			if err != nil {
+				return got, err
+			}
+			got.Texts = append(got.Texts, text)
+			continue
+		}
+		// A file: make sure the download folder exists (not needed for text).
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return got, err
 		}
 		rel, err := safeRelPath(item.Name, r.WindowsNames)
 		if err != nil {
-			return received, err
+			return got, err
 		}
 		target := filepath.Join(dir, rel)
 
 		if item.Directory {
 			if err := os.MkdirAll(target, 0o755); err != nil {
-				return received, fmt.Errorf("unable to create %s: %w", rel, err)
+				return got, fmt.Errorf("unable to create %s: %w", rel, err)
 			}
 			continue
 		}
 		if item.Size < 0 {
-			return received, errors.New("negative file size")
+			return got, errors.New("negative file size")
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return received, fmt.Errorf("unable to create directory for %s: %w", rel, err)
+			return got, fmt.Errorf("unable to create directory for %s: %w", rel, err)
 		}
 		cur, err = createIncoming(target)
 		if err != nil {
-			return received, fmt.Errorf("unable to open %s: %w", rel, err)
+			return got, fmt.Errorf("unable to open %s: %w", rel, err)
 		}
 		for left := int64(item.Size); left > 0; {
 			p, err := readPacket(in)
 			if err != nil {
-				return received, err
+				return got, err
 			}
 			switch p.Type {
 			case packetBinary:
 			case packetError:
-				return received, remoteError(p.Data)
+				return got, remoteError(p.Data)
 			default:
-				return received, errors.New("binary packet expected")
+				return got, errors.New("binary packet expected")
 			}
 			if int64(len(p.Data)) > left {
-				return received, errors.New("binary packet exceeds declared size")
+				return got, errors.New("binary packet exceeds declared size")
 			}
 			if _, err := cur.f.Write(p.Data); err != nil {
-				return received, err
+				return got, err
 			}
 			left -= int64(len(p.Data))
 			done += int64(len(p.Data))
@@ -173,14 +199,14 @@ func (r *Receiver) handle(c net.Conn, t *Transfer) (received []string, err error
 		final, err := cur.commit(time.UnixMilli(int64(item.LastModified)))
 		cur = nil
 		if err != nil {
-			return received, err
+			return got, err
 		}
-		received = append(received, final)
+		got.Files = append(got.Files, final)
 	}
 	if err := writePacket(c, packetSuccess, nil); err != nil {
-		return received, err
+		return got, err
 	}
-	return received, nil
+	return got, nil
 }
 
 func readJSON(r io.Reader, v any) error {
@@ -243,4 +269,34 @@ func (i *incomingFile) abort() {
 	name := i.f.Name()
 	i.f.Close()
 	os.Remove(name)
+}
+
+// readText reads a text item (at most MaxText bytes) into memory.
+func (r *Receiver) readText(in io.Reader, size int64, done *int64, t *Transfer) (string, error) {
+	if size < 0 || size > MaxText {
+		return "", fmt.Errorf("text too long (%s)", HumanBytes(size))
+	}
+	buf := make([]byte, 0, size)
+	for int64(len(buf)) < size {
+		p, err := readPacket(in)
+		if err != nil {
+			return "", err
+		}
+		switch p.Type {
+		case packetBinary:
+		case packetError:
+			return "", remoteError(p.Data)
+		default:
+			return "", errors.New("binary packet expected")
+		}
+		if int64(len(buf)+len(p.Data)) > size {
+			return "", errors.New("binary packet exceeds declared size")
+		}
+		buf = append(buf, p.Data...)
+		*done += int64(len(p.Data))
+		if r.Progress != nil {
+			r.Progress(*t, *done)
+		}
+	}
+	return strings.ToValidUTF8(string(buf), "\uFFFD"), nil
 }

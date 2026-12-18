@@ -79,6 +79,11 @@ Allegalo quando segnali un problema.
     oppure tasto destro → **Invia a** → **NitroGo**. Li aggiunge l'installer.
   - macOS: tasto destro → **Apri con** → **NitroGo**, oppure tasto destro → **Servizi** →
     **Invia con NitroGo**.
+- Per inviare **un testo o un link**, usa "Testo…" su un dispositivo: scrivilo o incollalo
+  dagli appunti ("Incolla dagli appunti"), poi Invia (o Ctrl+Invio, ⌘+Invio su Mac).
+  L'altro dispositivo lo mostra con i pulsanti **Copia** e **Apri link**; dalle impostazioni
+  si può far copiare negli appunti in automatico ogni testo ricevuto. Fino a 1 MB.
+  NitroShare originale riceve il testo come file `.txt`.
 - Prima di ricevere, NitroGo **chiede conferma**. Dalle impostazioni si può accettare
   tutto automaticamente.
 - Se chiudi la finestra, NitroGo resta attivo nella barra dei menu (Mac) o nell'area di
@@ -138,11 +143,14 @@ nitrogo receive                         # resta in attesa di file e si fa vedere
 nitrogo peers                           # elenca i dispositivi trovati
 nitrogo send -to "PC-Ufficio" foto.jpg Documenti/
 nitrogo send -to 192.168.1.20 file.zip  # per indirizzo, anche se il broadcast è bloccato
+nitrogo send -to "PC-Ufficio" -text "https://example.com"
+pbpaste | nitrogo send -to "PC-Ufficio" -text -   # testo dallo standard input
 nitrogo id                              # nome, id e dove sono le impostazioni
 ```
 
 Opzioni utili: `-name "Mac di Simon"` (il nome mostrato agli altri, viene salvato),
-`receive -dir PERCORSO`, `receive -port N`.
+`receive -dir PERCORSO`, `receive -port N`. I testi ricevuti da `nitrogo receive` vengono
+scritti sullo standard output.
 
 ## Differenze rispetto a NitroShare 0.3.4
 
@@ -154,6 +162,7 @@ Opzioni utili: `-name "Mac di Simon"` (il nome mostrato agli altri, viene salvat
 | Un trasferimento interrotto lascia file troncati col nome vero | Si scrive su un file nascosto `.nitrogo-part` che viene rinominato solo a trasferimento completato |
 | Riceve tutto senza chiedere | Chiede conferma (disattivabile) |
 | Le date di modifica vanno perse | Vengono conservate |
+| Solo file | Anche testi e link, con gli appunti |
 
 Non ancora supportato: **TLS**. Un dispositivo NitroShare con TLS attivo viene segnalato,
 ma per scambiare file con lui bisogna disattivare TLS nelle sue impostazioni.
@@ -257,6 +266,11 @@ date vanno inviate come stringhe JSON (`"40818"`, non `40818`).
 broadcast, porta `"direct": true`, e il NitroGo che lo riceve risponde con il proprio annuncio
 (senza il contrassegno). È così che i dispositivi si trovano dove il broadcast non arriva,
 come su Tailscale. NitroShare ignora il campo in più.
+
+**Estensione di NitroGo:** un testo viene inviato come un normale file `.txt`, con
+`"nitrogo_text": true` nell'intestazione del trasferimento e in quella dell'elemento.
+NitroGo lo tiene in memoria e lo mostra invece di salvarlo; NitroShare ignora il campo e
+salva il file.
 
 ## Ringraziamenti
 

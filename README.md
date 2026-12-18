@@ -79,6 +79,11 @@ Please attach it when reporting a problem.
     or right-click → **Send to** → **NitroGo**. Added by the installer.
   - macOS: right-click → **Open With** → **NitroGo**, or right-click → **Services** →
     **Send with NitroGo**.
+- To send **a text or a link**, use "Text…" on a device: type it or paste it from the
+  clipboard ("Paste from clipboard"), then Send (or Ctrl+Enter, ⌘+Enter on Mac). The other
+  device shows it with **Copy** and **Open link** buttons; in the settings you can have
+  received texts copied to the clipboard automatically. Up to 1 MB. The original
+  NitroShare receives the text as a `.txt` file.
 - Before receiving, NitroGo **asks for confirmation**. You can turn on automatic
   acceptance in the settings.
 - If you close the window, NitroGo keeps running in the menu bar (Mac) or the notification
@@ -137,11 +142,14 @@ nitrogo receive                         # wait for files and announce this devic
 nitrogo peers                           # list the devices found
 nitrogo send -to "Office-PC" photo.jpg Documents/
 nitrogo send -to 192.168.1.20 file.zip  # by address, even when broadcast is blocked
+nitrogo send -to "Office-PC" -text "https://example.com"
+pbpaste | nitrogo send -to "Office-PC" -text -   # text from standard input
 nitrogo id                              # name, id and where the settings are
 ```
 
 Useful options: `-name "Simon's Mac"` (the name shown to others, saved for next time),
-`receive -dir PATH`, `receive -port N`.
+`receive -dir PATH`, `receive -port N`. Texts received by `nitrogo receive` are printed on
+standard output.
 
 ## Differences from NitroShare 0.3.4
 
@@ -153,6 +161,7 @@ Useful options: `-name "Simon's Mac"` (the name shown to others, saved for next 
 | An interrupted transfer leaves truncated files under their real name | Files are written to a hidden `.nitrogo-part` file, renamed only when complete |
 | Everything is received without asking | Asks for confirmation (can be turned off) |
 | Modification dates are lost | They are kept |
+| Only files | Texts and links too, with the clipboard |
 
 Not supported yet: **TLS**. A NitroShare device with TLS turned on is flagged, but to
 exchange files with it TLS must be turned off in its settings.
@@ -257,6 +266,10 @@ sent as JSON strings (`"40818"`, not `40818`).
 `"direct": true`, and a NitroGo that receives it answers with its own ping (without the
 flag). This is how devices find each other where broadcast does not reach, such as
 Tailscale. NitroShare ignores the extra field.
+
+**NitroGo extension:** a text is sent as an ordinary `.txt` file item, with
+`"nitrogo_text": true` in the transfer header and in the item header. NitroGo keeps it in
+memory and shows it instead of saving it; NitroShare ignores the field and saves the file.
 
 ## Acknowledgements
 

@@ -87,6 +87,9 @@ type transferHeader struct {
 	Name  string `json:"name"`
 	Size  string `json:"size"`
 	Count string `json:"count"`
+	// NitroGoText (a NitroGo extension, ignored by NitroShare): the transfer
+	// holds text, which a NitroGo receiver shows instead of saving it.
+	NitroGoText bool `json:"nitrogo_text,omitempty"`
 }
 
 // Item header: one per file or directory.
@@ -97,7 +100,13 @@ type itemHeader struct {
 	LastModified string `json:"last_modified"`
 	LastRead     string `json:"last_read"`
 	Size         string `json:"size,omitempty"`
+	// NitroGoText: this item is text. NitroShare ignores the field and saves
+	// the item as the .txt file it also is.
+	NitroGoText bool `json:"nitrogo_text,omitempty"`
 }
+
+// MaxText is the largest text sent as text rather than as a file.
+const MaxText = 1 << 20
 
 // flexInt decodes an integer sent either as a JSON string (NitroShare 0.3.x)
 // or as a JSON number (other implementations).

@@ -156,6 +156,19 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .row { display: flex; gap: 8px; align-items: center; }
 .path { flex: 1; font-size: 12px; background: var(--bg); padding: 5px 8px; border-radius: 6px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#text-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 110px; max-height: 50vh;
+  font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); background: var(--card);
+  border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; user-select: text; -webkit-user-select: text; }
+#text-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.text-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.text-size { color: var(--muted); font-size: 12px; }
+.text-size.err { color: var(--err); }
+.text-preview { margin: 6px 0 0 30px; padding: 6px 9px; background: var(--bg); border-radius: 6px;
+  font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  user-select: text; -webkit-user-select: text; }
+/* The clamp is on an inner box: with the padding on the same box, a slice
+   of the fifth line showed in it. */
+.text-preview > div { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .check + .check { margin-top: 8px; }
 .about { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }

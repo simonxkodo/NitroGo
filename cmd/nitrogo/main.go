@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net"
@@ -28,6 +29,7 @@ Usage:
   nitrogo receive [-dir DIR] [-port N]      wait for files and announce this device
   nitrogo peers   [-wait 6s]                list the devices on the network
   nitrogo send    -to DEVICE FILE|DIR...    send files to a device
+  nitrogo send    -to DEVICE -text TEXT     send text ("-text -": from standard input)
   nitrogo id                                show this device's name and id
   nitrogo version
 
@@ -169,7 +171,7 @@ func cmdReceive(args []string) error {
 			p.(*progress).set(done)
 		}
 	}
-	r.Finished = func(t nitro.Transfer, files []string, err error) {
+	r.Finished = func(t nitro.Transfer, got nitro.Received, err error) {
 		if p, ok := bars.LoadAndDelete(t.ID); ok {
 			p.(*progress).done()
 		}
@@ -177,8 +179,13 @@ func cmdReceive(args []string) error {
 			log.Printf("transfer from %s failed: %v", t.Addr, err)
 			return
 		}
-		for _, f := range files {
+		for _, f := range got.Files {
 			log.Printf("  saved %s", f)
+		}
+		// Texts go to standard output, so that they can be piped.
+		for _, text := range got.Texts {
+			log.Printf("  text from %q:", t.Peer)
+			fmt.Println(text)
 		}
 	}
 	return r.Serve(ln)
@@ -220,17 +227,33 @@ func cmdPeers(args []string) error {
 func cmdSend(args []string) error {
 	fs, common := newFlagSet("send")
 	to := fs.String("to", "", "device name or address")
+	text := fs.String("text", "", `text to send instead of files ("-": read it from standard input)`)
 	wait := fs.Duration("wait", 7*time.Second, "how long to look for the device by name")
 	fs.Parse(args)
-	if *to == "" || fs.NArg() == 0 {
-		return errors.New("usage: nitrogo send -to DEVICE FILE|DIR...")
+	if *to == "" || (fs.NArg() == 0) == (*text == "") {
+		return errors.New("usage: nitrogo send -to DEVICE FILE|DIR...   or   nitrogo send -to DEVICE -text TEXT")
 	}
 	cfg, err := loadConfig(common.name)
 	if err != nil {
 		return err
 	}
-	items, total, err := nitro.CollectItems(fs.Args())
-	if err != nil {
+	var items []nitro.Item
+	var total int64
+	if *text != "" {
+		s := *text
+		if s == "-" {
+			data, err := io.ReadAll(io.LimitReader(os.Stdin, nitro.MaxText+1))
+			if err != nil {
+				return err
+			}
+			s = string(data)
+		}
+		it, err := nitro.TextItem(s, time.Now())
+		if err != nil {
+			return err
+		}
+		items, total = []nitro.Item{it}, int64(len(s))
+	} else if items, total, err = nitro.CollectItems(fs.Args()); err != nil {
 		return err
 	}
 	addr, err := resolveTarget(*to, cfg, common.broadcastPort, *wait)

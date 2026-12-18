@@ -1,6 +1,7 @@
 package nitro
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,13 +16,31 @@ import (
 // ErrCanceled is returned by Send when its context is canceled.
 var ErrCanceled = errors.New("transfer was canceled")
 
-// Item is a file or directory to send.
+// Item is a file, directory or text to send.
 type Item struct {
 	abs   string // path on disk
 	name  string // relative name sent on the wire, "/"-separated
 	isDir bool
 	size  int64
 	mtime time.Time
+	text  []byte // for a text item: its content (abs is empty)
+}
+
+// TextItem makes an item of text. A NitroGo receiver shows it; NitroShare
+// saves it as a .txt file named after the moment it was sent.
+func TextItem(text string, now time.Time) (Item, error) {
+	if text == "" {
+		return Item{}, errors.New("empty text")
+	}
+	if len(text) > MaxText {
+		return Item{}, fmt.Errorf("text too long (%s, at most %s)", HumanBytes(int64(len(text))), HumanBytes(MaxText))
+	}
+	return Item{
+		name:  "Text " + now.Format("2006-01-02 15.04.05") + ".txt",
+		size:  int64(len(text)),
+		mtime: now,
+		text:  []byte(text),
+	}, nil
 }
 
 // CollectItems expands paths the same way NitroShare does: a file is sent by
@@ -125,7 +144,11 @@ func Send(ctx context.Context, addr, deviceName string, items []Item, total int6
 	}()
 
 	writeErr := func() error {
-		if err := writeJSONPacket(c, transferHeader{Name: deviceName, Size: itoa(total), Count: itoa(int64(len(items)))}); err != nil {
+		isText := len(items) > 0
+		for _, it := range items {
+			isText = isText && it.text != nil
+		}
+		if err := writeJSONPacket(c, transferHeader{Name: deviceName, Size: itoa(total), Count: itoa(int64(len(items))), NitroGoText: isText}); err != nil {
 			return err
 		}
 		var done int64
@@ -140,6 +163,7 @@ func Send(ctx context.Context, addr, deviceName string, items []Item, total int6
 				continue
 			}
 			h.Size = itoa(it.size)
+			h.NitroGoText = it.text != nil
 			if err := writeJSONPacket(c, h); err != nil {
 				return err
 			}
@@ -186,11 +210,17 @@ func Send(ctx context.Context, addr, deviceName string, items []Item, total int6
 const confirmTimeout = 2 * time.Minute
 
 func sendFile(w io.Writer, it Item, buf []byte, sent func(int64)) error {
-	f, err := os.Open(it.abs)
-	if err != nil {
-		return err
+	var f io.Reader
+	if it.text != nil {
+		f = bytes.NewReader(it.text)
+	} else {
+		file, err := os.Open(it.abs)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		f = file
 	}
-	defer f.Close()
 	// Send exactly the size announced in the header, even if the file
 	// changed in the meantime: the receiver counts bytes.
 	left := it.size
