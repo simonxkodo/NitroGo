@@ -88,6 +88,12 @@
       Connect refuses a build whose code references such an API without its
       key. The texts say how things are.
     -->
+    <!-- Asked the first time the user saves a received photo or video to
+         the photo library (Share > Save Image in the preview). Without this
+         key iOS does not offer that choice at all. Adding only: NitroGo
+         cannot read the library. -->
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>NitroGo saves the photos and videos you received to your library when you ask it to.</string>
     <key>NSCameraUsageDescription</key>
     <string>NitroGo does not use the camera.</string>
     <key>NSMicrophoneUsageDescription</key>
