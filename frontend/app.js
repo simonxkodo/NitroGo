@@ -282,7 +282,9 @@ function transferLine(tr) {
       // Duration and average speed from the Go side's clock: right even if
       // the window was closed during the transfer.
       const seconds = tr.began && tr.ended ? (tr.ended - tr.began) / 1000 : 0;
-      return seconds >= 1
+      // Under 2 seconds (the warm-up of the live estimate) an average says
+      // little: then only the date.
+      return seconds >= 2
         ? { text: t("transfer.doneRate", { when, what, time: formatDuration(seconds, false), speed: human(tr.size / seconds) }), cls: "ok" }
         : { text: t("transfer.done", { when, what }), cls: "ok" };
     }
