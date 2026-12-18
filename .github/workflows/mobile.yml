@@ -8,8 +8,9 @@ name: Mobile
 #     push:
 #       tags: ["v*", "[0-9]*"]
 # and bring back a job that attaches the APK to the release.
-# The iOS job runs on a Mac, whose minutes count 10x on private
-# repositories, so it only runs when asked for.
+# The iOS job runs on a Mac, so it only runs when asked for. With
+# "testflight" it builds for real iPhones and uploads to App Store Connect
+# (see scripts/ios-testflight.sh for the secrets it needs).
 
 on:
   workflow_dispatch:
@@ -19,7 +20,11 @@ on:
         type: boolean
         default: true
       ios:
-        description: Build the iOS app (Mac runner)
+        description: Build the iOS app for the Simulator (Mac runner)
+        type: boolean
+        default: false
+      testflight:
+        description: Build the iOS app for iPhones and upload it to TestFlight
         type: boolean
         default: false
 
@@ -112,7 +117,7 @@ jobs:
 
   ios:
     needs: version
-    if: inputs.ios
+    if: inputs.ios || inputs.testflight
     # Intel runner: GitHub's Apple Silicon runners are often out of capacity.
     runs-on: macos-26-intel
     env:
@@ -120,18 +125,44 @@ jobs:
       NITROGO_BUILD: ${{ needs.version.outputs.code }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags, for the version below
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Install the Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@$WAILS_VERSION
-      # For now this only proves that the app builds for iOS (Simulator,
-      # ad-hoc signature). A build for real iPhones and TestFlight needs an
-      # Apple Distribution certificate and a provisioning profile.
+      # Built from a branch, the version is 0.0.N; on TestFlight use the
+      # latest release instead (0.3.0): the build number tells builds apart.
+      - name: Version
+        if: inputs.testflight && startsWith(env.NITROGO_VERSION, '0.0.')
+        run: |
+          latest=$(git tag --list '[0-9]*' 'v[0-9]*' --sort=-v:refname | head -1)
+          echo "NITROGO_VERSION=${latest#v}" >> "$GITHUB_ENV"
+          echo "Version ${latest#v}, build $NITROGO_BUILD"
       - name: Build for the iOS Simulator
+        if: inputs.ios
         run: |
           xcodebuild -version
           wails3 task ios:package NITROGO_VERSION="$NITROGO_VERSION" NITROGO_BUILD="$NITROGO_BUILD"
           ls -la bin bin/NitroGo.app
           plutil -p bin/NitroGo.app/Info.plist | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|NSLocalNetwork|UIFileSharing"
           codesign --verify --verbose bin/NitroGo.app
+      - name: Build for iPhones and upload to TestFlight
+        if: inputs.testflight
+        env:
+          IOS_DIST_CERTIFICATE: ${{ secrets.IOS_DIST_CERTIFICATE }}
+          IOS_DIST_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DIST_CERTIFICATE_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          rm -rf bin/NitroGo.app
+          scripts/ios-testflight.sh
+      - uses: actions/upload-artifact@v7
+        if: inputs.testflight
+        with:
+          name: ios-ipa
+          path: bin/NitroGo.ipa
+          if-no-files-found: ignore

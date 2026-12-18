@@ -108,9 +108,11 @@ adapted to small screens.
 - **Android:** an APK is built by the *Mobile* workflow, started by hand (Actions → Mobile →
   Run workflow → artifact `android`); it is not attached to releases yet. Received files go
   to `Download/NitroGo`.
-- **iOS:** the app builds for the Simulator; a build for real iPhones (TestFlight) needs an
-  Apple Distribution certificate and a provisioning profile, not set up yet. Received files
-  appear in the Files app under *On My iPhone › NitroGo*.
+- **iOS:** the *Mobile* workflow with "testflight" builds the app for iPhones, signs it and
+  uploads it to App Store Connect, from where it is installed with TestFlight. It needs the
+  secrets listed at the top of `scripts/ios-testflight.sh` (an Apple Distribution
+  certificate and an App Store provisioning profile for `com.kodobeat.nitrogo`). Received
+  files appear in the Files app under *On My iPhone › NitroGo*.
 
 Current limits on phones:
 

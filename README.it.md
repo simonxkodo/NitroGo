@@ -108,9 +108,11 @@ interfaccia, adattata agli schermi piccoli.
 - **Android:** l'APK viene prodotto dal workflow *Mobile*, da avviare a mano (Actions → Mobile →
   Run workflow → artifact `android`); non viene ancora allegato alle release. I file ricevuti
   finiscono in `Download/NitroGo`.
-- **iOS:** l'app si compila per il Simulatore; per gli iPhone veri (TestFlight) servono un
-  certificato Apple Distribution e un profilo di provisioning, non ancora configurati. I file
-  ricevuti compaiono nell'app File sotto *iPhone › NitroGo*.
+- **iOS:** il workflow *Mobile* con "testflight" compila l'app per iPhone, la firma e la
+  carica su App Store Connect, da dove si installa con TestFlight. Servono i segreti elencati
+  in cima a `scripts/ios-testflight.sh` (un certificato Apple Distribution e un profilo App
+  Store per `com.kodobeat.nitrogo`). I file ricevuti compaiono nell'app File sotto
+  *iPhone › NitroGo*.
 
 Limiti attuali sui telefoni:
 

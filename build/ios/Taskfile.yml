@@ -157,6 +157,32 @@ tasks:
             /usr/libexec/PlistBuddy -c "Merge $APP_BUNDLE/assetcatalog_generated_info.plist" "$APP_BUNDLE/Info.plist" || true
           fi
         fi
+      - cp build/ios/PrivacyInfo.xcprivacy "{{.BIN_DIR}}/{{.APP_NAME}}.app/"
+      - |
+        # NitroGo: keys Xcode adds to every app it builds. App Store Connect
+        # checks them, and this bundle is not built by Xcode.
+        if [ "{{.IOS_PLATFORM}}" = "device" ]; then
+          PL="{{.BIN_DIR}}/{{.APP_NAME}}.app/Info.plist"
+          set_key() { /usr/libexec/PlistBuddy -c "Delete :$1" "$PL" 2>/dev/null || true; /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PL"; }
+          XCODE_VERSION=$(xcodebuild -version | awk 'NR==1 {print $2}')
+          XCODE_BUILD=$(xcodebuild -version | awk 'NR==2 {print $3}')
+          # "26.1" -> "2610", "16.4.1" -> "1641", as Xcode writes DTXcode.
+          XCODE_NUM=$(echo "$XCODE_VERSION.0.0" | awk -F. '{printf "%d%d%d", $1, $2, $3}')
+          SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_BUILD=$(xcrun --sdk iphoneos --show-sdk-build-version)
+          set_key DTPlatformName iphoneos
+          set_key DTPlatformVersion "$SDK_VERSION"
+          set_key DTPlatformBuild "$SDK_BUILD"
+          set_key DTSDKName "iphoneos$SDK_VERSION"
+          set_key DTSDKBuild "$SDK_BUILD"
+          set_key DTXcode "$XCODE_NUM"
+          set_key DTXcodeBuild "$XCODE_BUILD"
+          set_key DTCompiler com.apple.compilers.llvm.clang.1_0
+          set_key BuildMachineOSBuild "$(sw_vers -buildVersion)"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleSupportedPlatforms" "$PL" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string iPhoneOS" "$PL"
+          plutil -convert binary1 "$PL"
+        fi
       - |
         # Sign the bundle. Ad-hoc ("-") works on the simulator only; device
         # builds need a real identity (and usually entitlements + profile).
