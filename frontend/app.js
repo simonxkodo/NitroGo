@@ -203,6 +203,7 @@ function measure(tr) {
   const m = meters.get(tr.id);
   if (!m) return;
   meters.delete(tr.id);
+  rateShown.delete(tr.id);
   if (tr.state === "done") {
     m.add(tr.size, now);
     const avg = m.average(now);
@@ -211,10 +212,25 @@ function measure(tr) {
 }
 
 // rateText is " · 12,4 MB/s · still 3 min" for a running transfer, or "".
+// It changes at most every 2 seconds: a figure that moves constantly is hard
+// to read and no more useful.
+const RATE_EVERY_MS = 2000;
+const rateShown = new Map(); // id -> {text, at}
+
 function rateText(tr) {
+  const now = Date.now();
+  const last = rateShown.get(tr.id);
+  if (last && now - last.at < RATE_EVERY_MS) return last.text;
+  const text = computeRateText(tr, now);
+  // Nothing to show yet: ask again at the next update, not in 2 seconds.
+  if (text) rateShown.set(tr.id, { text, at: now });
+  else rateShown.delete(tr.id);
+  return text;
+}
+
+function computeRateText(tr, now) {
   const m = meters.get(tr.id);
   if (!m) return "";
-  const now = Date.now();
   if (m.stalled(now)) return " · " + t("transfer.stalled");
   const speed = m.speed(now);
   if (speed <= 0) return "";
@@ -245,42 +261,111 @@ function transferLine(tr) {
   return { text: `${tr.state} · ${what}`, cls: "" };
 }
 
+// The rows of the transfer list are created once and then updated in place.
+// Rebuilding them at every progress update (up to 10 a second) replaced the
+// buttons between the press and the release of a click, which then got lost:
+// "Cancel" needed several clicks.
+const rows = new Map(); // id -> row (see createRow)
+const canceling = new Set(); // ids whose Cancel was clicked, until they stop
+
 function renderTransfers() {
   const list = [...transfers.values()].sort((a, b) => b.started - a.started);
   const box = $("transfers");
   $("clear-btn").classList.toggle("hidden", !list.some((tr) => !["running", "waiting"].includes(tr.state)));
   if (!list.length) {
+    rows.clear();
     box.replaceChildren(el("div", { class: "empty", text: t("transfers.empty") }));
     return;
   }
-  box.replaceChildren(...list.map((tr) => {
-    const line = transferLine(tr);
-    const title = t(tr.incoming ? "transfer.from" : "transfer.to", { peer: tr.peer });
+  box.querySelector(":scope > .empty")?.remove();
+  const ids = new Set(list.map((tr) => tr.id));
+  for (const [id, r] of rows) {
+    if (!ids.has(id)) { r.root.remove(); rows.delete(id); }
+  }
+  let prev = null;
+  for (const tr of list) {
+    let r = rows.get(tr.id);
+    if (!r) { r = createRow(); rows.set(tr.id, r); }
+    updateRow(r, tr);
+    // Move a row only when it is out of place.
+    const at = prev ? prev.nextSibling : box.firstChild;
+    if (at !== r.root) box.insertBefore(r.root, at);
+    prev = r.root;
+  }
+}
+
+function createRow() {
+  const r = {
+    dir: el("span", { class: "t-dir" }),
+    title: el("div", { class: "t-title" }),
+    sub: el("div", { class: "t-sub" }),
+    actions: el("span", { class: "t-actions" }),
+    fill: el("div"),
+    files: el("ul", { class: "files" }),
+    actionsKey: null,
+    filesKey: null,
+  };
+  r.bar = el("div", { class: "bar" }, r.fill);
+  r.root = el("div", { class: "transfer" },
+    el("div", { class: "t-row" }, r.dir, el("div", { class: "t-main" }, r.title, r.sub), r.actions),
+    r.bar, r.files);
+  return r;
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function updateRow(r, tr) {
+  const line = transferLine(tr);
+  setText(r.dir, tr.incoming ? "↓" : "↑");
+  setText(r.title, t(tr.incoming ? "transfer.from" : "transfer.to", { peer: tr.peer }));
+  r.title.title = tr.addr;
+  setText(r.sub, line.text);
+  r.sub.className = "t-sub " + line.cls;
+
+  const running = tr.state === "running";
+  r.bar.hidden = !running;
+  if (running) r.fill.style.width = `${tr.size ? (100 * tr.done) / tr.size : 0}%`;
+  if (!running) canceling.delete(tr.id);
+
+  // Buttons: rebuilt only when what they offer changes.
+  const files = tr.files || [];
+  const actionsKey = [tr.state, tr.incoming, files.length > 0, canceling.has(tr.id), getLang()].join("|");
+  if (actionsKey !== r.actionsKey) {
+    r.actionsKey = actionsKey;
     const actions = [];
-    if (tr.state === "running" && !tr.incoming) {
-      actions.push(el("button", { class: "btn small ghost danger", text: t("transfer.cancel"), onclick: () => go.Cancel(tr.id) }));
+    if (running && !tr.incoming) {
+      const busy = canceling.has(tr.id);
+      actions.push(el("button", {
+        class: "btn small ghost danger", disabled: busy,
+        text: t(busy ? "transfer.canceling" : "transfer.cancel"),
+        onclick: () => {
+          canceling.add(tr.id);
+          renderTransfers();
+          attempt(() => go.Cancel(tr.id));
+        },
+      }));
     }
     if (tr.state === "waiting") {
       actions.push(el("button", { class: "btn small ghost", text: t("transfer.decline"), onclick: () => go.Respond(tr.id, false) }));
       actions.push(el("button", { class: "btn small", text: t("transfer.accept"), onclick: () => go.Respond(tr.id, true) }));
     }
-    if (tr.state === "done" && tr.incoming && tr.files?.length) {
-      actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => showReceived(tr.files[0]) }));
+    if (tr.state === "done" && tr.incoming && files.length) {
+      actions.push(el("button", { class: "btn small ghost", text: t("transfer.show"), onclick: () => showReceived(files[0]) }));
     }
-    const shown = (tr.files || []).slice(0, 3);
-    return el("div", { class: "transfer" },
-      el("div", { class: "t-row" },
-        el("span", { class: "t-dir", text: tr.incoming ? "↓" : "↑" }),
-        el("div", { class: "t-main" },
-          el("div", { class: "t-title", text: title, title: tr.addr }),
-          el("div", { class: "t-sub " + line.cls, text: line.text })),
-        ...actions),
-      tr.state === "running" ? el("div", { class: "bar" },
-        el("div", { style: `width:${tr.size ? (100 * tr.done) / tr.size : 0}%` })) : null,
-      shown.length ? el("ul", { class: "files" },
-        ...shown.map((f) => el("li", { text: relPath(f, tr.dir), title: f })),
-        tr.files.length > 3 ? el("li", { text: t("transfer.more", { n: tr.files.length - 3 }) }) : null) : null);
-  }));
+    r.actions.replaceChildren(...actions);
+  }
+
+  const filesKey = files.length ? [tr.dir, getLang(), ...files.slice(0, 3), files.length].join("\n") : "";
+  if (filesKey !== r.filesKey) {
+    r.filesKey = filesKey;
+    const shown = files.slice(0, 3);
+    r.files.hidden = !shown.length;
+    r.files.replaceChildren(
+      ...shown.map((f) => el("li", { text: relPath(f, tr.dir), title: f })),
+      files.length > 3 ? el("li", { text: t("transfer.more", { n: files.length - 3 }) }) : "");
+  }
 }
 
 function onTransfer(tr) {

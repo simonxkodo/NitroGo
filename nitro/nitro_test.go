@@ -446,3 +446,42 @@ func TestDownloadDirDefaults(t *testing.T) {
 		t.Fatalf("chosen folder: %q", c.DownloadDir)
 	}
 }
+
+// Canceling while the receiver is not reading (a slow network: the send is
+// blocked in a write) must still stop the transfer promptly.
+func TestCancelWhileBlocked(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			defer c.Close()
+			time.Sleep(10 * time.Second) // accepts, never reads
+		}
+	}()
+
+	big := filepath.Join(t.TempDir(), "big.bin")
+	os.WriteFile(big, make([]byte, 256<<20), 0o644)
+	items, total, _ := CollectItems([]string{big})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Send(ctx, ln.Addr().String(), "Mac", items, total, nil) }()
+	time.Sleep(500 * time.Millisecond) // the socket buffers fill up
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrCanceled) {
+			t.Fatalf("got %v", err)
+		}
+		if d := time.Since(start); d > 700*time.Millisecond {
+			t.Fatalf("cancel took %v", d)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Send did not return after cancel")
+	}
+}

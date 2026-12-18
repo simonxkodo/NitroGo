@@ -97,8 +97,11 @@ func Send(ctx context.Context, addr, deviceName string, items []Item, total int6
 
 	// On cancel, tell the receiver (as NitroShare does) and close the
 	// connection, which unblocks any pending write.
+	// The deadline also ends a write already blocked on a slow receiver, so
+	// a cancel takes effect in a fraction of a second, not after the
+	// receiver catches up.
 	stop := context.AfterFunc(ctx, func() {
-		_ = c.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = c.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
 		_ = writePacket(c, packetError, []byte(ErrCanceled.Error()))
 		c.Close()
 	})

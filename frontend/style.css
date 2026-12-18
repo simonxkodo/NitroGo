@@ -107,6 +107,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .t-main { flex: 1; min-width: 0; }
 .t-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-sub { color: var(--muted); font-size: 12px; }
+.t-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.t-actions:empty { display: none; }
+.btn:disabled { opacity: .6; cursor: default; filter: none; }
 .t-sub.ok { color: var(--ok); }
 .t-sub.err { color: var(--err); user-select: text; -webkit-user-select: text; }
 .bar { height: 5px; border-radius: 3px; background: var(--border); margin-top: 8px; overflow: hidden; }
