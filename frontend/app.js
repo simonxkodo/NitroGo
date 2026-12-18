@@ -129,6 +129,7 @@ function renderPeers() {
         // Phones cannot pick a whole folder.
         info.mobile ? null : el("button", { class: "btn small ghost", text: t("device.folder"), onclick: (e) => { e.stopPropagation(); choose(p, true); } }),
         el("span", { class: "spacer" }),
+        p.tailscale ? el("span", { class: "badge", text: "Tailscale", title: t("device.tailscale") }) : null,
         p.tls ? el("span", { class: "badge", text: "TLS", title: t("device.tls") }) : null,
         !p.online ? el("span", { class: "badge", text: t("device.manual"), title: t("device.manualTitle") }) : null,
         p.manual ? el("button", {

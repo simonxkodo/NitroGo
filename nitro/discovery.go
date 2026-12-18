@@ -37,6 +37,7 @@ type ping struct {
 	OperatingSystem string  `json:"operating_system"`
 	Port            flexInt `json:"port"`
 	UsesTLS         bool    `json:"uses_tls"`
+	Direct          bool    `json:"direct"`
 }
 
 type outgoingPing struct {
@@ -45,7 +46,16 @@ type outgoingPing struct {
 	OperatingSystem string `json:"operating_system"`
 	Port            string `json:"port"`
 	UsesTLS         bool   `json:"uses_tls"`
+	// Direct marks a ping sent to one address rather than broadcast (a
+	// NitroGo extension; NitroShare ignores unknown fields). Whoever gets
+	// one answers with a ping of its own, so that devices which broadcast
+	// cannot reach (another subnet, a VPN such as Tailscale) see each
+	// other. Answers are not marked, so nobody answers an answer.
+	Direct bool `json:"direct,omitempty"`
 }
+
+// replyInterval limits answers to direct pings, per sender.
+const replyInterval = 4 * time.Second
 
 type Peer struct {
 	UUID     string
@@ -89,13 +99,15 @@ type Discovery struct {
 	uuid, name   string
 	transferPort int
 	peers        map[string]Peer
+	lastDirect   map[string]time.Time // by IP: last ping sent straight to it
 }
 
 // NewDiscovery binds the broadcast port, shared with other programs (such as
 // NitroShare itself) like Qt's ShareAddress. If that fails it falls back to a
 // random port and records the error in ListenErr.
 func NewDiscovery(uuid, name string, transferPort, broadcastPort int) (*Discovery, error) {
-	d := &Discovery{uuid: uuid, name: name, transferPort: transferPort, broadcastPort: broadcastPort, peers: map[string]Peer{}}
+	d := &Discovery{uuid: uuid, name: name, transferPort: transferPort, broadcastPort: broadcastPort,
+		peers: map[string]Peer{}, lastDirect: map[string]time.Time{}}
 	conn, err := listenShared(broadcastPort)
 	if err != nil {
 		d.ListenErr = fmt.Errorf("cannot listen on UDP port %d: %w", broadcastPort, err)
@@ -148,7 +160,7 @@ func (d *Discovery) Announce(ctx context.Context) {
 	}
 }
 
-func (d *Discovery) pingData() []byte {
+func (d *Discovery) pingData(direct bool) []byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	data, _ := json.Marshal(outgoingPing{
@@ -156,21 +168,49 @@ func (d *Discovery) pingData() []byte {
 		Name:            d.name,
 		OperatingSystem: OSName(),
 		Port:            itoa(int64(d.transferPort)),
+		Direct:          direct,
 	})
 	return data
 }
 
 func (d *Discovery) sendPing() {
-	data := d.pingData()
+	data := d.pingData(false)
 	for _, b := range broadcastAddrs() {
 		_, _ = d.conn.WriteToUDP(data, &net.UDPAddr{IP: b, Port: d.broadcastPort})
 	}
 }
 
 // Probe sends a ping straight to one address: the device there learns about
-// us even when broadcast is blocked.
+// us even when broadcast does not reach it and, if it runs NitroGo, answers
+// so that we learn about it too.
 func (d *Discovery) Probe(ip net.IP) {
-	_, _ = d.conn.WriteToUDP(d.pingData(), &net.UDPAddr{IP: ip, Port: d.broadcastPort})
+	d.sendDirect(ip, true)
+}
+
+func (d *Discovery) sendDirect(ip net.IP, expectAnswer bool) {
+	d.mu.Lock()
+	d.lastDirect[ip.String()] = time.Now()
+	d.mu.Unlock()
+	_, _ = d.conn.WriteToUDP(d.pingData(expectAnswer), &net.UDPAddr{IP: ip, Port: d.broadcastPort})
+}
+
+// LastProbed reports when a ping was last sent straight to ip.
+func (d *Discovery) LastProbed(ip net.IP) time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lastDirect[ip.String()]
+}
+
+// Knows reports whether a device at ip was heard from recently.
+func (d *Discovery) Knows(ip net.IP) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, p := range d.peers {
+		if p.Addr.Equal(ip) && time.Since(p.LastSeen) <= peerTimeout {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Discovery) listen() {
@@ -188,14 +228,21 @@ func (d *Discovery) listen() {
 			continue
 		}
 		d.mu.Lock()
-		if p.UUID != d.uuid {
+		own := p.UUID == d.uuid
+		if !own {
 			d.peers[p.UUID] = Peer{
 				UUID: p.UUID, Name: p.Name, OS: p.OperatingSystem,
 				Addr: from.IP, Port: int(p.Port), UsesTLS: p.UsesTLS,
 				LastSeen: time.Now(),
 			}
 		}
+		// Answer a ping sent straight to us, unless we have just sent one
+		// to that address ourselves.
+		answer := !own && p.Direct && time.Since(d.lastDirect[from.IP.String()]) >= replyInterval
 		d.mu.Unlock()
+		if answer {
+			d.sendDirect(from.IP, false)
+		}
 	}
 }
 
@@ -210,6 +257,11 @@ func (d *Discovery) Peers() []Peer {
 			continue
 		}
 		out = append(out, p)
+	}
+	for ip, t := range d.lastDirect {
+		if time.Since(t) > 10*time.Minute {
+			delete(d.lastDirect, ip)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -306,4 +358,37 @@ func ParseAddr(s string) (string, bool) {
 		return net.JoinHostPort(ip.String(), strconv.Itoa(DefaultTransferPort)), true
 	}
 	return "", false
+}
+
+// ParseHost is ParseAddr that also accepts a host name without a port, such
+// as a Tailscale MagicDNS name ("macbook", "pc.tailnet.ts.net").
+func ParseHost(s string) (string, bool) {
+	if hp, ok := ParseAddr(s); ok {
+		return hp, true
+	}
+	s = strings.TrimSuffix(strings.TrimSpace(s), ".")
+	if !isHostName(s) {
+		return "", false
+	}
+	return net.JoinHostPort(s, strconv.Itoa(DefaultTransferPort)), true
+}
+
+// isHostName reports whether s looks like a DNS name: labels of letters,
+// digits and hyphens, not starting or ending with a hyphen.
+func isHostName(s string) bool {
+	if s == "" || len(s) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+			if !ok {
+				return false
+			}
+		}
+	}
+	return true
 }

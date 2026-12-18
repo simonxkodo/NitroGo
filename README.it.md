@@ -68,7 +68,8 @@ Allegalo quando segnali un problema.
 ## L'app
 
 - I dispositivi trovati compaiono da soli. Se non compaiono (firewall, router che isola il
-  Wi-Fi) si possono aggiungere **con l'indirizzo IP**.
+  Wi-Fi) si possono aggiungere **con l'indirizzo IP o il nome**.
+- Funziona anche su **Tailscale**: vedi sotto.
 - Per inviare, **trascina file o cartelle su un dispositivo** oppure usa "File…" / "Cartella…".
 - Si può inviare anche **dal Finder o da Esplora risorse**, scegliendo poi il dispositivo:
   - Windows: tasto destro → **Invia con NitroGo** (su Windows 11 sotto "Mostra altre opzioni"),
@@ -107,6 +108,24 @@ Limiti attuali sui telefoni:
   file si scelgono dentro NitroGo, con "Foto…" (libreria Foto di iOS) oppure "File…". Foto e
   video vengono inviati come originali; la conversione in JPEG e H.264, apribili da qualunque
   computer, è un'opzione nelle impostazioni.
+
+## Su Tailscale
+
+NitroGo funziona tra i dispositivi della stessa rete [Tailscale](https://tailscale.com), a
+casa o fuori, con in più la cifratura di Tailscale.
+
+- **Sui computer** con Tailscale installato, NitroGo gli chiede quali dispositivi sono
+  collegati e cerca NitroGo su ciascuno: compaiono da soli nella lista, con l'etichetta
+  *Tailscale*.
+- **I telefoni** non possono interrogare Tailscale, ma rispondono al computer che li cerca:
+  telefono e computer si vedono a vicenda. Tra due telefoni, l'altro va aggiunto a mano.
+- Si può sempre aggiungere un dispositivo **con il suo indirizzo Tailscale o il nome
+  MagicDNS** (`100.x.y.z`, `pc-ufficio`, `pc-ufficio.tailnet.ts.net`); basta farlo su un lato.
+- NitroShare originale si annuncia solo in broadcast, che Tailscale non trasporta: va
+  aggiunto a mano.
+
+La velocità dipende da Tailscale: con un collegamento diretto è vicina a quella della rete
+locale, con uno rimbalzato (DERP) è molto più bassa.
 
 ## La riga di comando
 
@@ -229,6 +248,11 @@ Tipi: 0 successo, 1 errore (testo UTF-8), 2 JSON, 3 dati binari.
 
 **Attenzione:** NitroShare legge i numeri con `toString()`, quindi porta, dimensioni e
 date vanno inviate come stringhe JSON (`"40818"`, non `40818`).
+
+**Estensione di NitroGo:** un annuncio inviato a un indirizzo preciso, invece che in
+broadcast, porta `"direct": true`, e il NitroGo che lo riceve risponde con il proprio annuncio
+(senza il contrassegno). È così che i dispositivi si trovano dove il broadcast non arriva,
+come su Tailscale. NitroShare ignora il campo in più.
 
 ## Ringraziamenti
 

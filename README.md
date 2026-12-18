@@ -69,7 +69,8 @@ Please attach it when reporting a problem.
 ## The app
 
 - Devices on the network appear by themselves. If they don't (because of a firewall, or a
-  router that isolates Wi-Fi clients), you can add them **by IP address**.
+  router that isolates Wi-Fi clients), you can add them **by IP address or name**.
+- It also works over **Tailscale**: see below.
 - To send, **drag files or folders onto a device**, or use "Files…" / "Folder…".
 - You can also send **from the file manager**, then pick the device:
   - Windows: right-click → **Send with NitroGo** (on Windows 11 under "Show more options"),
@@ -108,6 +109,23 @@ Current limits on phones:
   picked inside NitroGo, with "Photos…" (iOS photo library) or "Files…". Photos and videos
   are sent as the originals; converting them to JPEG and H.264, which any computer can
   open, is an option in the settings.
+
+## Over Tailscale
+
+NitroGo works between devices of the same [Tailscale](https://tailscale.com) network, at
+home or away, with Tailscale's encryption on top.
+
+- **On computers** with Tailscale installed, NitroGo asks it which devices are online and
+  looks for NitroGo on each: they appear in the list by themselves, marked *Tailscale*.
+- **Phones** cannot ask Tailscale, but they answer a computer that looks for them, so the
+  phone and the computer see each other. Between two phones, add the other one by hand.
+- You can always add a device **by its Tailscale address or MagicDNS name** (`100.x.y.z`,
+  `office-pc`, `office-pc.tailnet.ts.net`); adding it on one side is enough.
+- The original NitroShare only announces itself by broadcast, which Tailscale does not
+  carry: add it by hand.
+
+Speed depends on Tailscale: a direct connection is close to the local network, a relayed
+one (DERP) is much slower.
 
 ## Command line
 
@@ -231,6 +249,11 @@ Types: 0 success, 1 error (UTF-8 text), 2 JSON, 3 binary data.
 
 **Note:** NitroShare reads numbers with `toString()`, so port, sizes and dates must be
 sent as JSON strings (`"40818"`, not `40818`).
+
+**NitroGo extension:** a discovery ping sent to one address instead of broadcast carries
+`"direct": true`, and a NitroGo that receives it answers with its own ping (without the
+flag). This is how devices find each other where broadcast does not reach, such as
+Tailscale. NitroShare ignores the extra field.
 
 ## Acknowledgements
 

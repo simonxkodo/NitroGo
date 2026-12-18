@@ -33,11 +33,12 @@ type App struct {
 	disc      *nitro.Discovery
 	port      int
 	warnings  []warning
-	onLang    func()    // refreshes texts outside the window (tray menu)
-	mobile    bool      // running on a phone (Android, iOS)
-	savedIn   string    // on phones: where received files go, for the user
-	pending   []string  // files to send, waiting for the user to pick a device
-	pendingAt time.Time // when files were last added to pending
+	onLang    func()            // refreshes texts outside the window (tray menu)
+	mobile    bool              // running on a phone (Android, iOS)
+	savedIn   string            // on phones: where received files go, for the user
+	resolved  map[string]net.IP // manual peers given by name -> last address found
+	pending   []string          // files to send, waiting for the user to pick a device
+	pendingAt time.Time         // when files were last added to pending
 	transfers map[string]*transferState
 	order     []string
 }
@@ -73,6 +74,8 @@ type PeerView struct {
 	Manual string `json:"manual,omitempty"` // the saved address, if added by hand
 	Online bool   `json:"online"`
 	TLS    bool   `json:"tls"`
+	// Tailscale: reached through a Tailscale network (100.64.0.0/10).
+	Tailscale bool `json:"tailscale"`
 }
 
 type warning struct {
@@ -150,6 +153,9 @@ func (a *App) start(ctx context.Context) {
 		a.mu.Unlock()
 		go d.Announce(ctx)
 		go a.probeManualPeers(ctx)
+		if !a.mobile {
+			go d.ProbeTailnet(ctx) // finds NitroGo on the Tailscale network, if any
+		}
 	}
 
 	r := nitro.NewReceiver("")
@@ -194,11 +200,8 @@ func (a *App) probeManualPeers(ctx context.Context) {
 		d := a.disc
 		a.mu.Unlock()
 		for _, m := range addrs {
-			if hp, ok := nitro.ParseAddr(m); ok {
-				host, _, _ := net.SplitHostPort(hp)
-				if ip := net.ParseIP(host); ip != nil {
-					d.Probe(ip)
-				}
+			if ip := a.resolveManual(ctx, m); ip != nil {
+				d.Probe(ip)
 			}
 		}
 		select {
@@ -207,6 +210,34 @@ func (a *App) probeManualPeers(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+// resolveManual returns the IPv4 address of a device added by hand, looking
+// its name up when it was not given as an address (a Tailscale MagicDNS name,
+// for instance). The result is remembered for Peers.
+func (a *App) resolveManual(ctx context.Context, manual string) net.IP {
+	hp, ok := nitro.ParseHost(manual)
+	if !ok {
+		return nil
+	}
+	host, _, _ := net.SplitHostPort(hp)
+	ip := net.ParseIP(host)
+	if ip == nil {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		addrs, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
+		if err != nil || len(addrs) == 0 {
+			return nil
+		}
+		ip = addrs[0]
+	}
+	a.mu.Lock()
+	if a.resolved == nil {
+		a.resolved = map[string]net.IP{}
+	}
+	a.resolved[manual] = ip
+	a.mu.Unlock()
+	return ip
 }
 
 // ---------- methods called from the frontend ----------
@@ -234,28 +265,54 @@ func (a *App) Peers() []PeerView {
 	a.mu.Lock()
 	d := a.disc
 	manual := slices.Clone(a.cfg.ManualPeers)
+	resolved := make(map[string]net.IP, len(a.resolved))
+	for k, v := range a.resolved {
+		resolved[k] = v
+	}
 	a.mu.Unlock()
 
 	out := []PeerView{}
-	seen := map[string]int{} // endpoint "ip:port" -> index
+	byEndpoint := map[string]int{} // "ip:port" -> index
+	byIP := map[string]int{}       // "ip" -> index of the first device there
 	if d != nil {
 		for _, p := range d.Peers() {
-			seen[p.Endpoint()] = len(out)
+			byEndpoint[p.Endpoint()] = len(out)
+			if _, dup := byIP[p.Addr.String()]; !dup {
+				byIP[p.Addr.String()] = len(out)
+			}
 			out = append(out, PeerView{
 				Key: p.UUID, Name: p.Name, OS: p.OS, Addr: p.Endpoint(), Online: true, TLS: p.UsesTLS,
+				Tailscale: nitro.IsTailscaleIP(p.Addr),
 			})
 		}
 	}
 	for _, m := range manual {
-		hp, ok := nitro.ParseAddr(m)
+		hp, ok := nitro.ParseHost(m)
 		if !ok {
 			continue
 		}
-		if i, ok := seen[hp]; ok {
-			out[i].Manual = m // already discovered: keep it, but allow removal
+		// Is this device already in the list because it answered? Match the
+		// exact address and port; or, when no port was typed, the address
+		// alone (a device may announce another port than the default).
+		host, port, _ := net.SplitHostPort(hp)
+		ip := net.ParseIP(host)
+		if ip == nil {
+			ip = resolved[m]
+		}
+		found := -1
+		if ip != nil {
+			if i, ok := byEndpoint[net.JoinHostPort(ip.String(), port)]; ok {
+				found = i
+			} else if i, ok := byIP[ip.String()]; ok && !strings.Contains(m, ":") {
+				found = i
+			}
+		}
+		if found >= 0 {
+			out[found].Manual = m // keep the discovered entry, but allow removal
 			continue
 		}
-		out = append(out, PeerView{Key: "manual:" + m, Name: m, OS: "", Addr: hp, Manual: m})
+		out = append(out, PeerView{Key: "manual:" + m, Name: m, OS: "", Addr: hp, Manual: m,
+			Tailscale: ip != nil && nitro.IsTailscaleIP(ip)})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Online != out[j].Online {
@@ -267,11 +324,11 @@ func (a *App) Peers() []PeerView {
 }
 
 func (a *App) AddManualPeer(addr string) error {
-	hp, ok := nitro.ParseAddr(addr)
+	hp, ok := nitro.ParseHost(addr)
 	if !ok {
 		return errors.New(a.t("err.badAddress"))
 	}
-	addr = strings.TrimSpace(addr)
+	addr = strings.TrimSuffix(strings.TrimSpace(addr), ".")
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if slices.Contains(a.cfg.ManualPeers, addr) {

@@ -30,8 +30,9 @@ Usage:
   nitrogo id                                show this device's name and id
   nitrogo version
 
-DEVICE is a device name as shown by "peers", or an address such as
-192.168.1.20 or 192.168.1.20:40818 (works even when broadcast is blocked).
+DEVICE is a device name as shown by "peers", an address such as
+192.168.1.20 or 192.168.1.20:40818 (works even when broadcast is blocked),
+or a host name such as a Tailscale MagicDNS name.
 
 Common options:
   -name NAME          device name shown to others (saved for next time)
@@ -291,6 +292,14 @@ func resolveTarget(to string, cfg nitro.Config, broadcastPort int, wait time.Dur
 			return "", fmt.Errorf("more than one device is called %q: use its address instead", to)
 		}
 		time.Sleep(250 * time.Millisecond)
+	}
+	// Not a device seen on the network: maybe a host name, such as a
+	// Tailscale MagicDNS name.
+	if addr, ok := nitro.ParseHost(to); ok {
+		host, _, _ := net.SplitHostPort(addr)
+		if _, err := net.LookupHost(host); err == nil {
+			return addr, nil
+		}
 	}
 	return "", fmt.Errorf("device %q not found; try its IP address, e.g. -to 192.168.1.20", to)
 }

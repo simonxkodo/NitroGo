@@ -345,3 +345,74 @@ func TestDamagedConfigIsReplaced(t *testing.T) {
 		t.Fatalf("new settings not saved: %+v, %v", c2, err)
 	}
 }
+
+func TestParseHost(t *testing.T) {
+	cases := map[string]string{
+		"192.168.1.20":                "192.168.1.20:40818",
+		"100.101.102.103:5000":        "100.101.102.103:5000",
+		"macbook":                     "macbook:40818",
+		"pc-ufficio.tail1234.ts.net":  "pc-ufficio.tail1234.ts.net:40818",
+		"pc-ufficio.tail1234.ts.net.": "pc-ufficio.tail1234.ts.net:40818",
+		" nas ":                       "nas:40818",
+	}
+	for in, want := range cases {
+		if got, ok := ParseHost(in); !ok || got != want {
+			t.Errorf("ParseHost(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, bad := range []string{"", "my pc", "-pc", "pc-", "a..b", "nome/cartella", "pc:99999", strings.Repeat("a", 64)} {
+		if got, ok := ParseHost(bad); ok {
+			t.Errorf("ParseHost(%q) = %q, want failure", bad, got)
+		}
+	}
+}
+
+func TestIsTailscaleIP(t *testing.T) {
+	for ip, want := range map[string]bool{
+		"100.64.0.1": true, "100.101.102.103": true, "100.127.255.254": true,
+		"100.63.255.255": false, "100.128.0.1": false, "192.168.1.20": false, "10.0.0.1": false,
+	} {
+		if got := IsTailscaleIP(net.ParseIP(ip)); got != want {
+			t.Errorf("IsTailscaleIP(%s) = %v, want %v", ip, got, want)
+		}
+	}
+}
+
+func TestParseTailscaleStatus(t *testing.T) {
+	// Shape of "tailscale status --json" (trimmed).
+	js := `{
+	  "Version": "1.80.0", "BackendState": "Running",
+	  "Self": {"HostName": "macbook", "TailscaleIPs": ["100.100.1.1", "fd7a:115c:a1e0::1"], "Online": true},
+	  "Peer": {
+	    "nodekey:aa": {"HostName": "PC-Ufficio", "DNSName": "pc-ufficio.tail1234.ts.net.", "OS": "windows",
+	                   "TailscaleIPs": ["100.100.1.2", "fd7a:115c:a1e0::2"], "Online": true},
+	    "nodekey:bb": {"HostName": "", "DNSName": "iphone-di-simon.tail1234.ts.net.", "OS": "iOS",
+	                   "TailscaleIPs": ["fd7a:115c:a1e0::3", "100.100.1.3"], "Online": false},
+	    "nodekey:cc": {"HostName": "solo-v6", "TailscaleIPs": ["fd7a:115c:a1e0::4"], "Online": true}
+	  }
+	}`
+	peers, err := parseTailscaleStatus([]byte(js))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]TailnetPeer{}
+	for _, p := range peers {
+		got[p.Name] = p
+	}
+	if len(peers) != 2 {
+		t.Fatalf("want 2 peers with an IPv4 address, got %+v", peers)
+	}
+	if p := got["PC-Ufficio"]; !p.Online || p.IP.String() != "100.100.1.2" || p.OS != "windows" {
+		t.Errorf("PC-Ufficio: %+v", p)
+	}
+	if p := got["iphone-di-simon"]; p.Online || p.IP.String() != "100.100.1.3" {
+		t.Errorf("iphone (name from DNSName, IPv4 picked among addresses): %+v", p)
+	}
+	// Installed but stopped: nothing to probe.
+	if _, err := parseTailscaleStatus([]byte(`{"BackendState":"Stopped","Peer":{}}`)); !errors.Is(err, ErrNoTailscale) {
+		t.Errorf("stopped backend: got %v", err)
+	}
+	if _, err := parseTailscaleStatus([]byte(`not json`)); err == nil {
+		t.Error("invalid JSON accepted")
+	}
+}
