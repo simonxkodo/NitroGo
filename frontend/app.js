@@ -548,6 +548,7 @@ $("settings-btn").onclick = async () => {
   $("set-convert").checked = info.convertPhotos;
   $("set-autocopy").checked = info.autoCopyText;
   $("set-update").checked = info.updateCheck;
+  $("set-notify").checked = info.notifications;
   fillLanguages();
   $("about").textContent = t("settings.about", { version: info.version, id: info.uuid });
   $("settings-modal").classList.remove("hidden");
@@ -564,6 +565,7 @@ $("set-save").onclick = async () => {
     await go.SetAutoAccept($("set-auto").checked);
     if ($("set-autostart").checked !== info.autostart) await go.SetAutostart($("set-autostart").checked);
     if ($("set-convert").checked !== info.convertPhotos) await go.SetConvertPhotos($("set-convert").checked);
+    if ($("set-notify").checked !== info.notifications) await go.SetNotifications($("set-notify").checked);
     if ($("set-update").checked !== info.updateCheck) await go.SetUpdateCheck($("set-update").checked);
     if ($("set-autocopy").checked !== info.autoCopyText) await go.SetAutoCopyText($("set-autocopy").checked);
     if ($("set-lang").value !== (info.language || "")) await go.SetLanguage($("set-lang").value);
@@ -611,10 +613,21 @@ Events.On("send-request", (ev) => { if (ev.data?.length) setPending(ev.data); })
 
 // ---------- start ----------
 
+// Phones: the window around the page takes the page's background colour,
+// light or dark, and changes with the system theme.
+function syncWindowColour() {
+  const m = getComputedStyle(document.body).backgroundColor.match(/\d+/g);
+  if (m) go.SetWindowColour(+m[0], +m[1], +m[2]).catch(() => {});
+}
+
 // On phones the Go side cannot ask the system for its language: pass ours.
 await attempt(() => go.SetSystemLanguage(navigator.language || ""));
 for (const tr of (await go.Transfers()) || []) transfers.set(tr.id, tr);
 await loadInfo();
+if (info.mobile) {
+  syncWindowColour();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncWindowColour);
+}
 // Android gives apps no device name ("Android" is our fallback): on first
 // run use the model instead, e.g. "Pixel 8". The user can rename it later.
 if (info.platform === "android" && info.name === "Android") {

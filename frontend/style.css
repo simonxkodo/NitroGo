@@ -196,7 +196,11 @@ body.mobile .desktop-only { display: none !important; }
 body.mobile, body.mobile * { -webkit-tap-highlight-color: transparent; }
 body.mobile { font-size: 15px; }
 /* iOS zooms the page when a focused field has text smaller than 16px. */
-body.mobile input, body.mobile select { font-size: 16px; }
+body.mobile input, body.mobile select, body.mobile textarea { font-size: 16px; }
+/* On phones the area around the page (status bar, home indicator) has the
+   page's colour (see syncWindowColour in app.js): the top bar takes it too,
+   so that nothing stands out at the edges. */
+body.mobile .topbar { background: var(--bg); }
 body.mobile .btn { padding: 9px 14px; }
 body.mobile .btn.small { padding: 7px 12px; font-size: 14px; }
 body.mobile .icon-btn { padding: 6px 8px; font-size: 16px; }

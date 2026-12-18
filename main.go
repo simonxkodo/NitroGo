@@ -66,6 +66,7 @@ func main() {
 		OnShutdown:                  stop,
 	}
 	if !svc.mobile {
+		opts.Services = append(opts.Services, application.NewService(newNotifyService(svc)))
 		opts.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID: "io.github.simonxkodo.nitrogo",
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {

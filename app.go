@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"nitrogo/nitro"
 )
@@ -33,13 +34,14 @@ type App struct {
 	disc      *nitro.Discovery
 	port      int
 	warnings  []warning
-	onLang    func()            // refreshes texts outside the window (tray menu)
-	mobile    bool              // running on a phone (Android, iOS)
-	savedIn   string            // on phones: where received files go, for the user
-	resolved  map[string]net.IP // manual peers given by name -> last address found
-	pending   []string          // files to send, waiting for the user to pick a device
-	update    string            // a newer version found on GitHub, "" if none
-	pendingAt time.Time         // when files were last added to pending
+	onLang    func()                             // refreshes texts outside the window (tray menu)
+	mobile    bool                               // running on a phone (Android, iOS)
+	savedIn   string                             // on phones: where received files go, for the user
+	resolved  map[string]net.IP                  // manual peers given by name -> last address found
+	pending   []string                           // files to send, waiting for the user to pick a device
+	update    string                             // a newer version found on GitHub, "" if none
+	notifier  *notifications.NotificationService // nil: no system notifications
+	pendingAt time.Time                          // when files were last added to pending
 	transfers map[string]*transferState
 	order     []string
 }
@@ -108,6 +110,7 @@ type InfoView struct {
 	ConvertPhotos bool     `json:"convertPhotos"`
 	AutoCopyText  bool     `json:"autoCopyText"`
 	UpdateCheck   bool     `json:"updateCheck"`
+	Notifications bool     `json:"notifications"`
 	Update        string   `json:"update,omitempty"` // newer version available
 	Autostart     bool     `json:"autostart"`
 	Port          int      `json:"port"`
@@ -192,9 +195,11 @@ func (a *App) start(ctx context.Context) {
 		a.mu.Unlock()
 		text := strings.Join(got.Texts, "\n\n")
 		a.finishText(t.ID, got.Files, text, err)
-		if err == nil && text != "" {
-			a.receivedText(t.Peer, text)
+		if err != nil {
+			return
 		}
+		copied := text != "" && a.receivedText(t.Peer, text)
+		a.notifyReceived(t.ID, t.Peer, got.Files, text, copied)
 	}
 	go func() {
 		<-ctx.Done()
@@ -275,7 +280,7 @@ func (a *App) Info() InfoView {
 		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
 		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
 		ConvertPhotos: a.cfg.ConvertPhotos, AutoCopyText: a.cfg.AutoCopyText,
-		UpdateCheck: !a.cfg.NoUpdateCheck, Update: a.update,
+		UpdateCheck: !a.cfg.NoUpdateCheck, Notifications: !a.cfg.NoNotifications, Update: a.update,
 		Autostart: a.cfg.Autostart != nil && *a.cfg.Autostart,
 		Port:      a.port, Addresses: nitro.LocalIPv4s(), Version: version,
 		Warnings: warnings,
@@ -473,7 +478,8 @@ func (a *App) SetAutoCopyText(on bool) error {
 }
 
 // receivedText copies a received text, if so set, and tells the frontend.
-func (a *App) receivedText(peer, text string) {
+// It reports whether the text was copied.
+func (a *App) receivedText(peer, text string) bool {
 	a.mu.Lock()
 	auto := a.cfg.AutoCopyText
 	a.mu.Unlock()
@@ -481,6 +487,25 @@ func (a *App) receivedText(peer, text string) {
 	if a.app != nil {
 		a.app.Event.Emit("text", map[string]any{"peer": peer, "copied": copied})
 	}
+	return copied
+}
+
+// SetWindowColour sets the colour of the window behind the page. On phones
+// it shows around the page (under the status bar and the home indicator):
+// the frontend passes its own background, which follows the light or dark
+// theme.
+func (a *App) SetWindowColour(r, g, b int) {
+	if a.win != nil {
+		a.win.SetBackgroundColour(application.NewRGB(uint8(r), uint8(g), uint8(b)))
+	}
+}
+
+// SetNotifications turns system notifications for received items on or off.
+func (a *App) SetNotifications(on bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.NoNotifications = !on
+	return nitro.SaveConfig(a.cfg)
 }
 
 // target finds a device by its key, ready to receive.

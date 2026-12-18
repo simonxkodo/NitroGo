@@ -58,3 +58,19 @@ func TestLatestRelease(t *testing.T) {
 		t.Error("404 taken as a release")
 	}
 }
+
+func TestNotificationTexts(t *testing.T) {
+	if got := preview("riga uno\n\n  riga   due", 200); got != "riga uno riga due" {
+		t.Errorf("preview: %q", got)
+	}
+	if got := preview("àèìòù àèìòù", 5); got != "àèìòù…" {
+		t.Errorf("preview cut: %q", got)
+	}
+	four := []string{"/d/a.txt", "/d/b.pdf", "/d/c.jpg", "/d/e.png"}
+	if got := fileList(four, 3, "it"); got != "a.txt, b.pdf, c.jpg, e.png" {
+		t.Errorf("four files: %q", got)
+	}
+	if got := fileList(append(four, "/d/f.zip"), 3, "it"); got != "a.txt, b.pdf, c.jpg e altri 2" {
+		t.Errorf("five files: %q", got)
+	}
+}

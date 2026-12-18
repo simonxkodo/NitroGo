@@ -22,10 +22,12 @@ type Config struct {
 	// AutoCopyText: put received texts on the clipboard.
 	AutoCopyText bool `json:"auto_copy_text,omitempty"`
 	// NoUpdateCheck: do not ask GitHub whether a newer version exists.
-	NoUpdateCheck bool     `json:"no_update_check,omitempty"`
-	ManualPeers   []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
-	Language      string   `json:"language,omitempty"`     // "" = system language
-	Autostart     *bool    `json:"autostart,omitempty"`    // nil until first run of the app
+	NoUpdateCheck bool `json:"no_update_check,omitempty"`
+	// NoNotifications: no system notification when something arrives.
+	NoNotifications bool     `json:"no_notifications,omitempty"`
+	ManualPeers     []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
+	Language        string   `json:"language,omitempty"`     // "" = system language
+	Autostart       *bool    `json:"autostart,omitempty"`    // nil until first run of the app
 }
 
 var configMu sync.Mutex
