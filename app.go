@@ -38,6 +38,7 @@ type App struct {
 	savedIn   string            // on phones: where received files go, for the user
 	resolved  map[string]net.IP // manual peers given by name -> last address found
 	pending   []string          // files to send, waiting for the user to pick a device
+	update    string            // a newer version found on GitHub, "" if none
 	pendingAt time.Time         // when files were last added to pending
 	transfers map[string]*transferState
 	order     []string
@@ -106,6 +107,8 @@ type InfoView struct {
 	// ConvertPhotos: iOS, convert picked photos and videos to JPEG / H.264.
 	ConvertPhotos bool     `json:"convertPhotos"`
 	AutoCopyText  bool     `json:"autoCopyText"`
+	UpdateCheck   bool     `json:"updateCheck"`
+	Update        string   `json:"update,omitempty"` // newer version available
 	Autostart     bool     `json:"autostart"`
 	Port          int      `json:"port"`
 	Addresses     []string `json:"addresses"`
@@ -165,6 +168,10 @@ func (a *App) start(ctx context.Context) {
 		if !a.mobile {
 			go d.ProbeTailnet(ctx) // finds NitroGo on the Tailscale network, if any
 		}
+	}
+	// Phones get their updates from the stores.
+	if !a.mobile {
+		go a.checkUpdates(ctx)
 	}
 
 	r := nitro.NewReceiver("")
@@ -268,6 +275,7 @@ func (a *App) Info() InfoView {
 		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
 		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
 		ConvertPhotos: a.cfg.ConvertPhotos, AutoCopyText: a.cfg.AutoCopyText,
+		UpdateCheck: !a.cfg.NoUpdateCheck, Update: a.update,
 		Autostart: a.cfg.Autostart != nil && *a.cfg.Autostart,
 		Port:      a.port, Addresses: nitro.LocalIPv4s(), Version: version,
 		Warnings: warnings,
@@ -444,6 +452,17 @@ func (a *App) OpenLink(link string) error {
 		return nil
 	}
 	return a.app.Browser.OpenURL(u.String())
+}
+
+// SetUpdateCheck turns the daily check for a newer version on or off.
+func (a *App) SetUpdateCheck(on bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.NoUpdateCheck = !on
+	if !on {
+		a.update = ""
+	}
+	return nitro.SaveConfig(a.cfg)
 }
 
 func (a *App) SetAutoCopyText(on bool) error {

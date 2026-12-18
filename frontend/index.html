@@ -19,6 +19,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <button class="update-pill hidden" id="update-btn"></button>
       <button class="btn ghost" id="open-dir-btn" data-i18n="top.openDir"></button>
       <button class="btn ghost" id="settings-btn" data-i18n="top.settings"></button>
     </div>
@@ -111,6 +112,10 @@
           <span data-i18n="settings.convert"></span>
           <small class="check-note" data-i18n="settings.convertNote"></small>
         </span>
+      </label>
+      <label class="check desktop-only">
+        <input type="checkbox" id="set-update">
+        <span data-i18n="settings.updateCheck"></span>
       </label>
       <label class="check">
         <input type="checkbox" id="set-autocopy">

@@ -84,6 +84,10 @@ Allegalo quando segnali un problema.
   L'altro dispositivo lo mostra con i pulsanti **Copia** e **Apri link**; dalle impostazioni
   si può far copiare negli appunti in automatico ogni testo ricevuto. Fino a 1 MB.
   NitroShare originale riceve il testo come file `.txt`.
+- Quando esce una nuova versione, in alto compare una piccola etichetta **Aggiornamento
+  disponibile**: cliccandola si apre la pagina di download. NitroGo chiede a GitHub una
+  volta al giorno qual è l'ultima release (non invia nulla su di te e non scarica niente da
+  solo). Si può disattivare dalle impostazioni.
 - Prima di ricevere, NitroGo **chiede conferma**. Dalle impostazioni si può accettare
   tutto automaticamente.
 - Se chiudi la finestra, NitroGo resta attivo nella barra dei menu (Mac) o nell'area di

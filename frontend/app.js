@@ -73,8 +73,20 @@ async function loadInfo() {
   const parts = [addrs.length ? addrs.join(", ") : t("status.noNetwork")];
   if (info.port !== 40818) parts.push(t("status.port", { port: info.port }));
   $("my-status").textContent = t("status.ready", { where: parts.join(" · ") });
+  showUpdate();
   $("warnings").replaceChildren(...(info.warnings || []).map((m) => el("div", { class: "banner warn", text: "⚠ " + m })));
 }
+
+// A newer version on GitHub: a small label at the top, which opens the
+// release page when clicked. Nothing else: no dialog, no notification.
+function showUpdate() {
+  const b = $("update-btn");
+  b.classList.toggle("hidden", !info.update);
+  if (!info.update) return;
+  b.textContent = t("update.available");
+  b.title = t("update.title", { version: info.update, current: info.version });
+}
+$("update-btn").onclick = () => attempt(() => go.OpenUpdate());
 
 function renderAll() {
   renderPeers();
@@ -535,6 +547,7 @@ $("settings-btn").onclick = async () => {
   $("set-autostart").checked = info.autostart;
   $("set-convert").checked = info.convertPhotos;
   $("set-autocopy").checked = info.autoCopyText;
+  $("set-update").checked = info.updateCheck;
   fillLanguages();
   $("about").textContent = t("settings.about", { version: info.version, id: info.uuid });
   $("settings-modal").classList.remove("hidden");
@@ -551,6 +564,7 @@ $("set-save").onclick = async () => {
     await go.SetAutoAccept($("set-auto").checked);
     if ($("set-autostart").checked !== info.autostart) await go.SetAutostart($("set-autostart").checked);
     if ($("set-convert").checked !== info.convertPhotos) await go.SetConvertPhotos($("set-convert").checked);
+    if ($("set-update").checked !== info.updateCheck) await go.SetUpdateCheck($("set-update").checked);
     if ($("set-autocopy").checked !== info.autoCopyText) await go.SetAutoCopyText($("set-autocopy").checked);
     if ($("set-lang").value !== (info.language || "")) await go.SetLanguage($("set-lang").value);
     return true;
@@ -589,6 +603,7 @@ Events.On("dropped", (ev) => {
   else setPending(files);
 });
 Events.On("error", (ev) => toast(String(ev.data), true));
+Events.On("update", (ev) => { info.update = ev.data; showUpdate(); });
 Events.On("text", (ev) => toast(t(ev.data?.copied ? "toast.textCopied" : "toast.textReceived", { peer: ev.data?.peer ?? "" })));
 // "Send with NitroGo" from the system (right-click menu, Send To, Open With,
 // Services): always ask which device, even if there is only one.

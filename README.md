@@ -84,6 +84,10 @@ Please attach it when reporting a problem.
   device shows it with **Copy** and **Open link** buttons; in the settings you can have
   received texts copied to the clipboard automatically. Up to 1 MB. The original
   NitroShare receives the text as a `.txt` file.
+- When a new version is out, a small **Update available** label appears at the top; click
+  it to open the download page. NitroGo asks GitHub once a day which is the latest
+  release (nothing is sent about you, and nothing is downloaded by itself). You can turn
+  this off in the settings.
 - Before receiving, NitroGo **asks for confirmation**. You can turn on automatic
   acceptance in the settings.
 - If you close the window, NitroGo keeps running in the menu bar (Mac) or the notification

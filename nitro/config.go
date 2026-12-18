@@ -20,10 +20,12 @@ type Config struct {
 	// library as JPEG and H.264 instead of the originals (HEIC, HEVC).
 	ConvertPhotos bool `json:"convert_photos,omitempty"`
 	// AutoCopyText: put received texts on the clipboard.
-	AutoCopyText bool     `json:"auto_copy_text,omitempty"`
-	ManualPeers  []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
-	Language     string   `json:"language,omitempty"`     // "" = system language
-	Autostart    *bool    `json:"autostart,omitempty"`    // nil until first run of the app
+	AutoCopyText bool `json:"auto_copy_text,omitempty"`
+	// NoUpdateCheck: do not ask GitHub whether a newer version exists.
+	NoUpdateCheck bool     `json:"no_update_check,omitempty"`
+	ManualPeers   []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
+	Language      string   `json:"language,omitempty"`     // "" = system language
+	Autostart     *bool    `json:"autostart,omitempty"`    // nil until first run of the app
 }
 
 var configMu sync.Mutex
