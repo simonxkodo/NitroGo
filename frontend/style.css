@@ -145,6 +145,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 
 /* ---------- phones ---------- */
 
+.ios-only { display: none; }
+body.ios .ios-only { display: flex; }
+.check { align-items: flex-start; }
+.check input { margin-top: 3px; flex: none; }
+.check-note { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 .mobile-only { display: none; }
 body.mobile .mobile-only { display: revert; }
 body.mobile .desktop-only { display: none !important; }

@@ -12,13 +12,16 @@ import (
 
 // Config is shared by the command-line and the graphical app.
 type Config struct {
-	UUID        string   `json:"uuid"`
-	Name        string   `json:"name"`
-	DownloadDir string   `json:"download_dir,omitempty"`
-	AutoAccept  bool     `json:"auto_accept,omitempty"`
-	ManualPeers []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
-	Language    string   `json:"language,omitempty"`     // "" = system language
-	Autostart   *bool    `json:"autostart,omitempty"`    // nil until first run of the app
+	UUID        string `json:"uuid"`
+	Name        string `json:"name"`
+	DownloadDir string `json:"download_dir,omitempty"`
+	AutoAccept  bool   `json:"auto_accept,omitempty"`
+	// ConvertPhotos (iOS): send photos and videos picked from the photo
+	// library as JPEG and H.264 instead of the originals (HEIC, HEVC).
+	ConvertPhotos bool     `json:"convert_photos,omitempty"`
+	ManualPeers   []string `json:"manual_peers,omitempty"` // "ip" or "ip:port"
+	Language      string   `json:"language,omitempty"`     // "" = system language
+	Autostart     *bool    `json:"autostart,omitempty"`    // nil until first run of the app
 }
 
 var configMu sync.Mutex

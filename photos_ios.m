@@ -7,6 +7,9 @@
 // user picked. The picked items are copied to a temporary folder (the system
 // deletes its own copy as soon as the load handler returns) and their paths
 // are handed to Go, which sends them and then deletes the copies.
+//
+// By default the originals are sent. Converting to JPEG / H.264 is an option
+// in the settings ("Convert photos and videos").
 
 #import <UIKit/UIKit.h>
 #import <PhotosUI/PhotosUI.h>
@@ -148,7 +151,9 @@ static NSString *nitrogoUniquePath(NSString *dir, NSString *name) {
 
 @end
 
-void nitrogoPickPhotos(void) {
+// compatible: 0 = the originals as they are in the library (HEIC, HEVC, …);
+// 1 = converted by the system to JPEG and H.264, which any computer opens.
+void nitrogoPickPhotos(int compatible) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (nitrogoPhotoPicker == nil) {
             nitrogoPhotoPicker = [[NitroGoPhotoPicker alloc] init];
@@ -166,9 +171,11 @@ void nitrogoPickPhotos(void) {
         config.filter = [PHPickerFilter anyFilterMatchingSubfilters:@[
             PHPickerFilter.imagesFilter, PHPickerFilter.videosFilter
         ]];
-        // "Compatible": HEIC photos and HEVC videos are converted to JPEG and
-        // H.264, which any computer can open.
-        config.preferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationModeCompatible;
+        // "Current" hands over the files untouched: no quality loss and no
+        // waiting for a conversion. "Compatible" is the user's opt-in.
+        config.preferredAssetRepresentationMode = compatible
+            ? PHPickerConfigurationAssetRepresentationModeCompatible
+            : PHPickerConfigurationAssetRepresentationModeCurrent;
 
         PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
         picker.delegate = nitrogoPhotoPicker;

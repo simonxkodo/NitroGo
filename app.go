@@ -81,22 +81,24 @@ type warning struct {
 }
 
 type InfoView struct {
-	Mobile      bool     `json:"mobile"`   // phone: no folders, tray, start at login
-	Platform    string   `json:"platform"` // windows, darwin, linux, android, ios
-	SavedIn     string   `json:"savedIn"`  // on phones: where received files go
-	Lang        string   `json:"lang"`     // language in use
-	Language    string   `json:"language"` // setting: "" = automatic
-	System      string   `json:"system"`   // language "automatic" resolves to
-	Name        string   `json:"name"`
-	UUID        string   `json:"uuid"`
-	OS          string   `json:"os"`
-	DownloadDir string   `json:"downloadDir"`
-	AutoAccept  bool     `json:"autoAccept"`
-	Autostart   bool     `json:"autostart"`
-	Port        int      `json:"port"`
-	Addresses   []string `json:"addresses"`
-	Version     string   `json:"version"`
-	Warnings    []string `json:"warnings"`
+	Mobile      bool   `json:"mobile"`   // phone: no folders, tray, start at login
+	Platform    string `json:"platform"` // windows, darwin, linux, android, ios
+	SavedIn     string `json:"savedIn"`  // on phones: where received files go
+	Lang        string `json:"lang"`     // language in use
+	Language    string `json:"language"` // setting: "" = automatic
+	System      string `json:"system"`   // language "automatic" resolves to
+	Name        string `json:"name"`
+	UUID        string `json:"uuid"`
+	OS          string `json:"os"`
+	DownloadDir string `json:"downloadDir"`
+	AutoAccept  bool   `json:"autoAccept"`
+	// ConvertPhotos: iOS, convert picked photos and videos to JPEG / H.264.
+	ConvertPhotos bool     `json:"convertPhotos"`
+	Autostart     bool     `json:"autostart"`
+	Port          int      `json:"port"`
+	Addresses     []string `json:"addresses"`
+	Version       string   `json:"version"`
+	Warnings      []string `json:"warnings"`
 }
 
 func NewApp() (*App, error) {
@@ -221,8 +223,9 @@ func (a *App) Info() InfoView {
 		Lang: a.lang, Language: a.cfg.Language, System: resolveLanguage(""),
 		Name: a.cfg.Name, UUID: a.cfg.UUID, OS: nitro.OSName(),
 		DownloadDir: a.cfg.DownloadDir, AutoAccept: a.cfg.AutoAccept,
-		Autostart: a.cfg.Autostart != nil && *a.cfg.Autostart,
-		Port:      a.port, Addresses: nitro.LocalIPv4s(), Version: version,
+		ConvertPhotos: a.cfg.ConvertPhotos,
+		Autostart:     a.cfg.Autostart != nil && *a.cfg.Autostart,
+		Port:          a.port, Addresses: nitro.LocalIPv4s(), Version: version,
 		Warnings: warnings,
 	}
 }
@@ -367,7 +370,10 @@ func (a *App) ChooseAndSend(peerKey string, folders bool) (string, error) {
 // ChoosePhotosAndSend shows the photo and video picker (iOS, where the
 // file picker does not reach the photo library) and sends the selection.
 func (a *App) ChoosePhotosAndSend(peerKey string) (string, error) {
-	paths, err := pickPhotos()
+	a.mu.Lock()
+	convert := a.cfg.ConvertPhotos
+	a.mu.Unlock()
+	paths, err := pickPhotos(convert)
 	if err != nil {
 		return "", err
 	}
@@ -490,6 +496,15 @@ func (a *App) SetAutostart(on bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.cfg.Autostart = &on
+	return nitro.SaveConfig(a.cfg)
+}
+
+// SetConvertPhotos chooses whether photos and videos picked on iOS are sent
+// converted to JPEG and H.264 (true) or as the originals (false, default).
+func (a *App) SetConvertPhotos(on bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.ConvertPhotos = on
 	return nitro.SaveConfig(a.cfg)
 }
 

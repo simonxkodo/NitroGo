@@ -5,7 +5,7 @@ package main
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
 #cgo LDFLAGS: -framework UIKit -framework PhotosUI -framework UniformTypeIdentifiers
-void nitrogoPickPhotos(void);
+void nitrogoPickPhotos(int compatible);
 */
 import "C"
 
@@ -23,8 +23,9 @@ var (
 )
 
 // pickPhotos shows the system photo and video picker and returns temporary
-// copies of what the user picked (none if they cancelled).
-func pickPhotos() ([]string, error) {
+// copies of what the user picked (none if they cancelled). With convert the
+// system hands over JPEG and H.264 versions; without, the originals.
+func pickPhotos(convert bool) ([]string, error) {
 	photoPickMu.Lock()
 	if photoPick != nil {
 		photoPickMu.Unlock()
@@ -34,7 +35,11 @@ func pickPhotos() ([]string, error) {
 	photoPick = ch
 	photoPickMu.Unlock()
 
-	C.nitrogoPickPhotos()
+	compatible := C.int(0)
+	if convert {
+		compatible = 1
+	}
+	C.nitrogoPickPhotos(compatible)
 	return <-ch, nil
 }
 

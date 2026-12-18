@@ -105,8 +105,9 @@ Current limits on phones:
 - on iOS, finding devices automatically needs Apple's *multicast networking* entitlement
   (to be requested from Apple); until then devices are added by IP address;
 - sharing to NitroGo from other apps (the system share sheet) is not there yet: files are
-  picked inside NitroGo, with "Photos…" (iOS photo library; photos and videos are converted
-  to JPEG and H.264 so any computer can open them) or "Files…".
+  picked inside NitroGo, with "Photos…" (iOS photo library) or "Files…". Photos and videos
+  are sent as the originals; converting them to JPEG and H.264, which any computer can
+  open, is an option in the settings.
 
 ## Command line
 
