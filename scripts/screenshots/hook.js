@@ -16,3 +16,5 @@ if (info.uuid === "{shot-2}") {
     $("text-input").blur();
   }, 200);
 }
+// The received text and files are below the devices: scroll down to them.
+if (info.uuid === "{shot-4}") setInterval(() => $("transfers").scrollIntoView({ block: "end" }), 300);
