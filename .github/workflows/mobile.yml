@@ -80,6 +80,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle # fewer downloads: Maven Central limits them
+          cache-dependency-path: build/android/**/*.gradle
       - name: Android SDK platform, build tools and NDK
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
