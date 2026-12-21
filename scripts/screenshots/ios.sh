@@ -46,13 +46,23 @@ head -c 3100000 /dev/urandom >"$work/files/Sunset.jpg"
 mkfile -n 700m "$work/files/Holiday.mov"
 send() { HOME="$work/home" "$work/nitrogo" send -name "MacBook Pro" -to 127.0.0.1:41818 "$@" >>"$out/send.log" 2>&1; }
 
+# A first start: it is slow, and it creates the settings file.
+xcrun simctl launch "$udid" "$app"
+data=$(xcrun simctl get_app_container "$udid" "$app" data)
+for _ in $(seq 1 40); do
+  config=$(find "$data" -name config.json | head -1)
+  [ -n "$config" ] && break
+  sleep 2
+done
+[ -n "$config" ] || { echo "::error::no settings file in $data"; find "$data" | head -50; exit 1; }
+echo "Settings: ${config#"$data"}"
+sleep 30
+
 for lang in en it; do
   for n in 1 2 3 4; do
     xcrun simctl terminate "$udid" "$app" 2>/dev/null || true
-    data=$(xcrun simctl get_app_container "$udid" "$app" data)
-    mkdir -p "$data/Library/Application Support/nitrogo"
     rm -rf "$data"/Documents/*
-    cat >"$data/Library/Application Support/nitrogo/config.json" <<JSON
+    cat >"$config" <<JSON
 {"uuid": "{shot-$n}", "name": "iPhone", "language": "$lang", "auto_accept": true}
 JSON
     xcrun simctl launch "$udid" "$app"
