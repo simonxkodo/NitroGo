@@ -72,6 +72,7 @@ Please attach it when reporting a problem.
 
 - Devices on the network appear by themselves. If they don't (because of a firewall, or a
   router that isolates Wi-Fi clients), you can add them **by IP address or name**.
+- With many devices, type in the field above the list to **filter** it by name or address.
 - It also works over **Tailscale**: see below.
 - To send, **drag files or folders onto a device**, or use "Files…" / "Folder…".
 - You can also send **from the file manager**, then pick the device:

@@ -124,7 +124,25 @@ const searching = () => Date.now() - openedAt < SEARCH_MS;
 // The cards are redrawn only when something on them changes: redrawing them
 // every 2 seconds could swallow a click on "Files…" (see renderTransfers).
 let peersKey = "";
-const peersKeyNow = () => JSON.stringify([peers, getLang(), !!pendingFiles, searching()]);
+const peersKeyNow = () => JSON.stringify([peers, getLang(), !!pendingFiles, searching(), filterText()]);
+
+// The "add" field also filters the list while typing: every word must be in
+// the name or the address, ignoring case and accents. The port is left out:
+// it is the same for nearly all devices, so its digits would match them all.
+const plain = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const filterText = () => plain($("add-input").value.trim());
+function shownPeers() {
+  const f = filterText();
+  if (!f) return peers;
+  const words = f.split(/\s+/);
+  const found = peers.filter((p) => {
+    const text = plain(`${p.name} ${p.addr.replace(/:\d+$/, "")}`);
+    return words.every((w) => text.includes(w));
+  });
+  // Names that begin with the text come first.
+  const first = (p) => (plain(p.name).startsWith(f) ? 0 : 1);
+  return found.sort((a, b) => first(a) - first(b));
+}
 
 function renderPeers() {
   peersKey = peersKeyNow();
@@ -142,7 +160,13 @@ function renderPeers() {
           el("b", { text: t("devices.emptyTitle") }), t("devices.emptyText")));
     return;
   }
-  box.replaceChildren(...peers.map((p) => {
+  const shown = shownPeers();
+  if (!shown.length) {
+    box.replaceChildren(el("div", { class: "empty" },
+      el("b", { text: t("devices.noMatch", { text: $("add-input").value.trim() }) }), t("devices.noMatchText")));
+    return;
+  }
+  box.replaceChildren(...shown.map((p) => {
     const sub = [OS_LABEL[p.os], p.addr].filter(Boolean).join(" · ");
     return el("div", {
       class: "peer" + (p.online ? "" : " offline") + (pendingFiles ? " pending" : ""),
@@ -273,6 +297,22 @@ $("add-form").onsubmit = async (e) => {
   const ok = await attempt(async () => { await go.AddManualPeer(v); return true; });
   if (ok) { $("add-input").value = ""; refreshPeers(); }
 };
+$("add-input").addEventListener("input", renderPeers);
+$("add-input").addEventListener("keydown", (e) => {
+  // Enter while the text matches devices only ends the search (and hides
+  // the keyboard of a phone): it must not add "mac" as a new device. A
+  // whole IP address is added (192.168.1.2 also matches 192.168.1.20), and
+  // the Add button always adds.
+  const isIP = /^\d+(\.\d+){3}(:\d+)?$/.test(filterText());
+  if (e.key === "Enter" && filterText() && !isIP && shownPeers().length) {
+    e.preventDefault();
+    e.target.blur();
+  } else if (e.key === "Escape" && e.target.value) {
+    e.stopPropagation(); // clear the filter, leave the rest as it is
+    e.target.value = "";
+    renderPeers();
+  }
+});
 
 // ---------- transfers ----------
 

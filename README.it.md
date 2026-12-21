@@ -72,6 +72,7 @@ Allegalo quando segnali un problema.
 
 - I dispositivi trovati compaiono da soli. Se non compaiono (firewall, router che isola il
   Wi-Fi) si possono aggiungere **con l'indirizzo IP o il nome**.
+- Con tanti dispositivi, scrivi nel campo sopra l'elenco per **filtrarlo** per nome o indirizzo.
 - Funziona anche su **Tailscale**: vedi sotto.
 - Per inviare, **trascina file o cartelle su un dispositivo** oppure usa "File…" / "Cartella…".
 - Si può inviare anche **dal Finder o da Esplora risorse**, scegliendo poi il dispositivo:

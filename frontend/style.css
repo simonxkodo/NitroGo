@@ -79,7 +79,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .add-form { display: flex; gap: 6px; }
 .add-form input, .field input {
   font: inherit; color: var(--text); background: var(--card);
-  border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; width: 240px;
+  border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; width: 270px;
 }
 .add-form input:focus, .field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
