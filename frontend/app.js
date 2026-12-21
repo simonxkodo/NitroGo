@@ -290,6 +290,11 @@ function setPending(files) {
 
 $("pending-cancel").onclick = () => setPending(null);
 
+// Pages on the publisher's site. The App Store wants the privacy policy to
+// be reachable from inside the app.
+$("privacy-btn").onclick = () => attempt(() => go.OpenLink("https://www.kodobeat.com/nitrogo/privacy/"));
+$("support-btn").onclick = () => attempt(() => go.OpenLink("https://www.kodobeat.com/nitrogo/support/"));
+
 $("add-form").onsubmit = async (e) => {
   e.preventDefault();
   const v = $("add-input").value.trim();
