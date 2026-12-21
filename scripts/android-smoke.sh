@@ -28,6 +28,7 @@ finish() {
   # shellcheck disable=SC2181
   if [ $? -ne 0 ]; then
     echo "::group::Crashes and messages of the app"
+    echo "Process: $("$adb" shell pidof "$app" || echo gone)"
     "$adb" logcat -b crash -d 2>/dev/null | tail -n 150 || true
     "$adb" logcat -d 2>/dev/null | grep -iE "wails|nitrogo|GoLog|am_|ActivityManager|lowmemory" | tail -n 80 || true
     echo "::endgroup::"
@@ -114,7 +115,7 @@ tap "Accept"
 wait "$sender" || { tail -n 1 "$out/send.log"; screen_has "Completed"; exit 1; }
 screen_has "Completed"
 shot 3-received
-got=$("$adb" shell "find /sdcard/Download/NitroGo /sdcard/Android/data/$app -name sent.bin 2>/dev/null" | tr -d '\r' | head -1)
+got=$("$adb" shell "find /sdcard/Download/NitroGo /sdcard/Android/data/$app -name sent.bin 2>/dev/null; true" | tr -d '\r' | head -1)
 echo "Received as: $got"
 "$adb" pull "$got" "$out/got.bin" >/dev/null
 cmp "$out/sent.bin" "$out/got.bin"
