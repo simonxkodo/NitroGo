@@ -17,7 +17,7 @@ adb="$ANDROID_HOME/platform-tools/adb"
 export ANDROID_AVD_HOME="${RUNNER_TEMP:-/tmp}/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 
-command -v convert >/dev/null || sudo apt-get install -y -qq imagemagick >/dev/null || true
+command -v convert >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick; } >/dev/null 2>&1 || true
 [ -w /dev/kvm ] || sudo chmod 666 /dev/kvm
 (yes || true) | "$sdk/sdkmanager" emulator platform-tools "$image" >/dev/null
 echo no | "$sdk/avdmanager" create avd -n smoke -k "$image" -d pixel_5 --force >/dev/null
@@ -25,6 +25,13 @@ echo no | "$sdk/avdmanager" create avd -n smoke -k "$image" -d pixel_5 --force >
   -no-snapshot -gpu swiftshader_indirect >"$out/emulator.log" 2>&1 &
 emulator=$!
 finish() {
+  # shellcheck disable=SC2181
+  if [ $? -ne 0 ]; then
+    echo "::group::Crashes and messages of the app"
+    "$adb" logcat -b crash -d 2>/dev/null | tail -n 150 || true
+    "$adb" logcat -d 2>/dev/null | grep -iE "wails|nitrogo|GoLog|am_|ActivityManager|lowmemory" | tail -n 80 || true
+    echo "::endgroup::"
+  fi
   "$adb" logcat -d >"$out/logcat.txt" 2>/dev/null || true
   "$adb" exec-out screencap -p >"$out/last.png" 2>/dev/null || true
   kill "$emulator" 2>/dev/null || true
@@ -85,6 +92,16 @@ screen_has "Ready to receive"
 screen_has "Settings"
 shot 1-start
 echo "The interface is up."
+
+# Cold starts: the app must still be there a few seconds later.
+for i in $(seq 1 10); do
+  "$adb" shell am force-stop "$app"
+  "$adb" shell am start -W -n "$app/com.wails.app.MainActivity" >/dev/null
+  sleep 4
+  "$adb" shell pidof "$app" >/dev/null || { echo "::error::the app closed by itself at start $i of 10"; exit 1; }
+done
+echo "Ten starts, no crash."
+screen_has "Ready to receive"
 
 go build -o "$out/nitrogo" ./cmd/nitrogo
 "$adb" forward tcp:41818 tcp:40818
