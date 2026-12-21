@@ -17,6 +17,7 @@ adb="$ANDROID_HOME/platform-tools/adb"
 export ANDROID_AVD_HOME="${RUNNER_TEMP:-/tmp}/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 
+command -v convert >/dev/null || sudo apt-get install -y -qq imagemagick >/dev/null || true
 [ -w /dev/kvm ] || sudo chmod 666 /dev/kvm
 (yes || true) | "$sdk/sdkmanager" emulator platform-tools "$image" >/dev/null
 echo no | "$sdk/avdmanager" create avd -n smoke -k "$image" -d pixel_5 --force >/dev/null
@@ -49,16 +50,18 @@ screen_has() {
   shot failed
   return 1
 }
-# tap TEXT: taps the middle of the element with exactly that text.
+# tap TEXT: taps the middle of the last element with exactly that text (a
+# dialog comes after the page it covers, which may have the same button).
 tap() {
   local at
   at=$(python3 - "$out/ui.xml" "$1" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
+at = ""
 for n in ET.parse(sys.argv[1]).iter("node"):
     if sys.argv[2] in (n.get("text"), n.get("content-desc")):
         a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds")))
-        print((a + c) // 2, (b + d) // 2)
-        break
+        at = f"{(a + c) // 2} {(b + d) // 2}"
+print(at)
 PY
 )
   [ -n "$at" ] || { echo "::error::no \"$1\" to tap"; return 1; }
@@ -86,12 +89,12 @@ echo "The interface is up."
 go build -o "$out/nitrogo" ./cmd/nitrogo
 "$adb" forward tcp:41818 tcp:40818
 head -c 3000000 /dev/urandom >"$out/sent.bin"
-"$out/nitrogo" send -to 127.0.0.1:41818 "$out/sent.bin" &
+"$out/nitrogo" send -to 127.0.0.1:41818 "$out/sent.bin" >"$out/send.log" 2>&1 &
 sender=$!
 screen_has "Incoming files"
 shot 2-offer
 tap "Accept"
-wait "$sender"
+wait "$sender" || { tail -n 1 "$out/send.log"; screen_has "Completed"; exit 1; }
 screen_has "Completed"
 shot 3-received
 got=$("$adb" shell "find /sdcard/Download/NitroGo /sdcard/Android/data/$app -name sent.bin 2>/dev/null" | tr -d '\r' | head -1)
