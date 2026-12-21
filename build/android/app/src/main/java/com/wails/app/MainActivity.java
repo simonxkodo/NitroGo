@@ -161,13 +161,20 @@ public class MainActivity extends AppCompatActivity {
                         }
                         if (DEBUG) Log.d(TAG, "Wails API call: " + fullPath);
 
+                        // NitroGo: /wails/ also holds scripts (runtime.js).
+                        // The Wails template sends everything here as JSON,
+                        // and a WebView refuses to run a module that is not
+                        // served as JavaScript: the whole interface stayed blank.
+                        String mimeType = path.endsWith(".js") || path.endsWith(".css")
+                                ? bridge.getAssetMimeType(path) : "application/json";
+
                         byte[] data = bridge.serveAsset(fullPath, request.getMethod(), "{}");
                         if (data != null && data.length > 0) {
                             java.io.InputStream inputStream = new java.io.ByteArrayInputStream(data);
                             java.util.Map<String, String> headers = new java.util.HashMap<>();
                             headers.put("Access-Control-Allow-Origin", "*");
                             headers.put("Cache-Control", "no-cache");
-                            headers.put("Content-Type", "application/json");
+                            headers.put("Content-Type", mimeType);
 
                             // Detect error envelopes: if the body starts with
                             // {"ok":false, return HTTP 500 so the fallback
@@ -184,7 +191,7 @@ public class MainActivity extends AppCompatActivity {
                             }
 
                             return new WebResourceResponse(
-                                "application/json",
+                                mimeType,
                                 "UTF-8",
                                 status,
                                 reason,

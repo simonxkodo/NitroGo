@@ -19,6 +19,10 @@ on:
         description: Build the Android APK
         type: boolean
         default: true
+      android_test:
+        description: "With android: try the app on an emulator"
+        type: boolean
+        default: true
       ios:
         description: Build the iOS app for the Simulator (Mac runner)
         type: boolean
@@ -118,6 +122,19 @@ jobs:
         with:
           name: android
           path: out/*.apk
+      # Opens the app and receives a file on an emulator. Runs after the
+      # upload, so a failure here does not lose the APK.
+      - name: Try the app on an emulator
+        if: inputs.android_test
+        run: |
+          wails3 task android:package ARCH=amd64
+          bash scripts/android-smoke.sh bin/NitroGo.apk smoke
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.android_test
+        with:
+          name: android-test
+          path: smoke
+          if-no-files-found: ignore
 
   ios:
     needs: version
