@@ -117,8 +117,9 @@ adapted to small screens.
 Current limits on phones:
 
 - the app sends and receives only while it is open in the foreground;
-- on iOS, finding devices automatically needs Apple's *multicast networking* entitlement
-  (to be requested from Apple); until then devices are added by IP address;
+- on iOS, Apple's *multicast networking* entitlement (requested, not granted yet) is the
+  official requirement for broadcast. In our tests an iPhone and the computers on the same
+  Wi-Fi find each other without it; if they don't, add the device by IP address;
 - sharing to NitroGo from other apps (the system share sheet) is not there yet: files are
   picked inside NitroGo, with "Photos…" (iOS photo library) or "Files…". Photos and videos
   are sent as the originals; converting them to JPEG and H.264, which any computer can

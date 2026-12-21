@@ -90,7 +90,7 @@ if [ "$(pb Entitlements:com.apple.developer.networking.multicast)" = "true" ]; t
   /usr/libexec/PlistBuddy -c "Add :com.apple.developer.networking.multicast bool true" "$ENT"
   echo "Multicast entitlement: yes"
 else
-  echo "::warning::No multicast entitlement in the profile: the iPhone will not find devices by itself (they can be added by address)."
+  echo "::notice::No multicast entitlement in the profile. Discovery worked without it in our tests, but Apple officially requires it for broadcast."
 fi
 
 # --- build, sign ---

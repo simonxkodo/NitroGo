@@ -117,8 +117,10 @@ interfaccia, adattata agli schermi piccoli.
 Limiti attuali sui telefoni:
 
 - l'app invia e riceve solo mentre è aperta in primo piano;
-- su iOS la ricerca automatica dei dispositivi richiede l'entitlement *multicast networking*,
-  da chiedere ad Apple; fino ad allora i dispositivi si aggiungono con l'indirizzo IP;
+- su iOS l'entitlement *multicast networking* di Apple (richiesto, non ancora concesso) è il
+  requisito ufficiale per il broadcast. Nelle nostre prove un iPhone e i computer sulla stessa
+  rete Wi-Fi si trovano anche senza; se non succede, si aggiunge il dispositivo con
+  l'indirizzo IP;
 - non si può ancora condividere verso NitroGo da altre app (il menu Condividi di sistema): i
   file si scelgono dentro NitroGo, con "Foto…" (libreria Foto di iOS) oppure "File…". Foto e
   video vengono inviati come originali; la conversione in JPEG e H.264, apribili da qualunque
