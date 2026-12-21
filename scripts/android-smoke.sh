@@ -46,6 +46,7 @@ screen_has() {
     sleep 3
   done
   echo "::error::\"$1\" did not appear on the screen"
+  shot failed
   return 1
 }
 # tap TEXT: taps the middle of the element with exactly that text.
@@ -65,9 +66,21 @@ PY
   "$adb" shell input tap $at
 }
 
+# shot NAME: keeps a screenshot, and prints the texts on the screen and a
+# thumbnail (base64 JPEG) in the log, for who cannot download the artifact.
+shot() {
+  "$adb" exec-out screencap -p >"$out/$1.png"
+  echo "::group::Screen: $1"
+  grep -o ' text="[^"]\+"' "$out/ui.xml" || true
+  if command -v convert >/dev/null; then
+    echo "IMG:$1:$(convert "$out/$1.png" -resize 540x -quality 60 jpg:- | base64 -w0)"
+  fi
+  echo "::endgroup::"
+}
+
 screen_has "Ready to receive"
-screen_has "Search or add IP or name"
-"$adb" exec-out screencap -p >"$out/1-start.png"
+screen_has "Settings"
+shot 1-start
 echo "The interface is up."
 
 go build -o "$out/nitrogo" ./cmd/nitrogo
@@ -76,11 +89,11 @@ head -c 3000000 /dev/urandom >"$out/sent.bin"
 "$out/nitrogo" send -to 127.0.0.1:41818 "$out/sent.bin" &
 sender=$!
 screen_has "Incoming files"
-"$adb" exec-out screencap -p >"$out/2-offer.png"
+shot 2-offer
 tap "Accept"
 wait "$sender"
 screen_has "Completed"
-"$adb" exec-out screencap -p >"$out/3-received.png"
+shot 3-received
 got=$("$adb" shell "find /sdcard/Download/NitroGo /sdcard/Android/data/$app -name sent.bin 2>/dev/null" | tr -d '\r' | head -1)
 echo "Received as: $got"
 "$adb" pull "$got" "$out/got.bin" >/dev/null
