@@ -1,0 +1,40 @@
+name: Screenshots
+
+# App Store screenshots, taken on the iOS Simulator with the real app and
+# made-up devices. Started by hand (Actions > Screenshots > Run workflow).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-26 # Apple processor: the Simulator build is arm64
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install the Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - name: Take the screenshots
+        run: scripts/screenshots/ios.sh shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
+      # The same pictures in the log (base64), for who cannot download the
+      # artifact.
+      - name: Pictures in the log
+        if: always()
+        run: |
+          for f in shots/*.png; do
+            echo "::group::$f"
+            base64 -i "$f" | fold -w 3000 | sed "s|^|IMG:$(basename "$f" .png):|"
+            echo; echo "::endgroup::"
+          done
