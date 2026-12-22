@@ -7,7 +7,8 @@ package nitro
 //
 //	{"uuid":"...","name":"...","operating_system":"osx","port":"40818","uses_tls":false}
 //
-// A device that has not been heard from for 30 seconds is considered gone.
+// The same ping also goes straight to each known device. One that has not been
+// heard from for two minutes is considered gone.
 
 import (
 	"context"
@@ -28,8 +29,10 @@ const (
 	DefaultBroadcastPort = 40816
 	DefaultTransferPort  = 40818
 	announceInterval     = 5 * time.Second
-	peerTimeout          = 30 * time.Second
-	peerQuiet            = 9 * time.Second // about two pings missed: ask directly
+	// NitroShare uses 30 seconds, but on a mesh Wi-Fi broadcasts were seen to
+	// stop for a whole minute with the devices still there.
+	peerTimeout = 2 * time.Minute
+	peerQuiet   = 9 * time.Second // about two pings missed: ask directly
 )
 
 type ping struct {
@@ -153,7 +156,7 @@ func (d *Discovery) Announce(ctx context.Context) {
 	defer t.Stop()
 	for {
 		d.sendPing()
-		d.probeQuiet()
+		d.pingPeers()
 		select {
 		case <-ctx.Done():
 			return
@@ -182,20 +185,25 @@ func (d *Discovery) sendPing() {
 	}
 }
 
-// probeQuiet asks the devices whose pings have stopped arriving whether they
-// are still there. Wi-Fi, above all a mesh, loses broadcasts easily, while it
-// repeats what is sent to a single device until it gets through.
-func (d *Discovery) probeQuiet() {
+// pingPeers also sends our ping straight to every device in the list. Wi-Fi,
+// above all a mesh, can lose every broadcast for a minute, while it repeats
+// what is sent to a single device until it gets through. Devices that have
+// gone quiet are asked for an answer.
+func (d *Discovery) pingPeers() {
+	type target struct {
+		ip    net.IP
+		quiet bool
+	}
 	d.mu.Lock()
-	var quiet []net.IP
+	var to []target
 	for _, p := range d.peers {
-		if age := time.Since(p.LastSeen); age > peerQuiet && age <= peerTimeout {
-			quiet = append(quiet, p.Addr)
+		if age := time.Since(p.LastSeen); age <= peerTimeout {
+			to = append(to, target{p.Addr, age > peerQuiet})
 		}
 	}
 	d.mu.Unlock()
-	for _, ip := range quiet {
-		d.Probe(ip)
+	for _, t := range to {
+		d.sendDirect(t.ip, t.quiet)
 	}
 }
 
@@ -265,7 +273,7 @@ func (d *Discovery) listen() {
 	}
 }
 
-// Peers returns the devices heard from in the last 30 seconds, by name.
+// Peers returns the devices heard from recently, by name.
 func (d *Discovery) Peers() []Peer {
 	d.mu.Lock()
 	defer d.mu.Unlock()

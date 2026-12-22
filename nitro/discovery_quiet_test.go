@@ -35,25 +35,32 @@ func TestQuietPeerIsAsked(t *testing.T) {
 	}
 	buf := make([]byte, 2048)
 
-	// Heard just now, or already gone: not asked.
-	for _, ago := range []time.Duration{0, peerTimeout + time.Second} {
-		heard(ago)
-		d.probeQuiet()
-		_ = phone.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-		if _, _, err := phone.ReadFromUDP(buf); err == nil {
-			t.Errorf("heard %v ago: asked without need", ago)
-		}
+	// Gone: left alone.
+	heard(peerTimeout + time.Second)
+	d.pingPeers()
+	_ = phone.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	if _, _, err := phone.ReadFromUDP(buf); err == nil {
+		t.Error("a device that is gone still gets pings")
+	}
+
+	// Heard just now: gets our ping, with no answer asked.
+	heard(0)
+	d.pingPeers()
+	_ = phone.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var p ping
+	if n, _, err := phone.ReadFromUDP(buf); err != nil || json.Unmarshal(buf[:n], &p) != nil || p.UUID != "{mac}" || p.Direct {
+		t.Fatalf("our ping: %v %s", err, buf[:n])
 	}
 
 	// Silent for a while: asked, and its answer keeps it.
 	heard(peerTimeout - 5*time.Second)
-	d.probeQuiet()
+	d.pingPeers()
 	_ = phone.SetReadDeadline(time.Now().Add(2 * time.Second))
 	n, from, err := phone.ReadFromUDP(buf)
 	if err != nil {
 		t.Fatalf("not asked: %v", err)
 	}
-	var p ping
+	p = ping{}
 	if json.Unmarshal(buf[:n], &p) != nil || !p.Direct {
 		t.Fatalf("not a direct ping: %s", buf[:n])
 	}
