@@ -29,6 +29,7 @@ const (
 	DefaultTransferPort  = 40818
 	announceInterval     = 5 * time.Second
 	peerTimeout          = 30 * time.Second
+	peerQuiet            = 9 * time.Second // about two pings missed: ask directly
 )
 
 type ping struct {
@@ -152,6 +153,7 @@ func (d *Discovery) Announce(ctx context.Context) {
 	defer t.Stop()
 	for {
 		d.sendPing()
+		d.probeQuiet()
 		select {
 		case <-ctx.Done():
 			return
@@ -177,6 +179,23 @@ func (d *Discovery) sendPing() {
 	data := d.pingData(false)
 	for _, b := range broadcastAddrs() {
 		_, _ = d.conn.WriteToUDP(data, &net.UDPAddr{IP: b, Port: d.broadcastPort})
+	}
+}
+
+// probeQuiet asks the devices whose pings have stopped arriving whether they
+// are still there. Wi-Fi, above all a mesh, loses broadcasts easily, while it
+// repeats what is sent to a single device until it gets through.
+func (d *Discovery) probeQuiet() {
+	d.mu.Lock()
+	var quiet []net.IP
+	for _, p := range d.peers {
+		if age := time.Since(p.LastSeen); age > peerQuiet && age <= peerTimeout {
+			quiet = append(quiet, p.Addr)
+		}
+	}
+	d.mu.Unlock()
+	for _, ip := range quiet {
+		d.Probe(ip)
 	}
 }
 
