@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/url"
 	"os"
@@ -898,6 +899,7 @@ func (a *App) finishText(id string, files []string, text string, err error) {
 	}
 	t.view.Ended = time.Now().UnixMilli()
 	var re *nitro.RemoteError
+	var ce *nitro.ConnectError
 	switch {
 	case err == nil:
 		t.view.State, t.view.Done = "done", t.view.Size
@@ -909,6 +911,9 @@ func (a *App) finishText(id string, files []string, text string, err error) {
 		t.view.State, t.view.Error = "refused", message(a.lang, "err.refusedByPeer")
 	case errors.As(err, &re) && re.Message == nitro.ErrCanceled.Error():
 		t.view.State, t.view.Error = "canceled", message(a.lang, "err.canceledByPeer")
+	case errors.As(err, &ce):
+		log.Printf("sending: %v", err)
+		t.view.State, t.view.Error = "error", message(a.lang, "err.cannotConnect", t.view.Peer)
 	default:
 		t.view.State, t.view.Error = "error", err.Error()
 	}

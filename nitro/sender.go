@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -100,17 +101,60 @@ func CollectItems(paths []string) ([]Item, int64, error) {
 	return items, total, nil
 }
 
+// ConnectError: the other device could not be reached.
+type ConnectError struct {
+	Addr string
+	Err  error
+}
+
+func (e *ConnectError) Error() string { return fmt.Sprintf("cannot connect to %s: %v", e.Addr, e.Err) }
+func (e *ConnectError) Unwrap() error { return e.Err }
+
+var (
+	connectWindow = 12 * time.Second // how long to keep trying
+	connectPause  = time.Second
+	dial          = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+)
+
+// connect opens the connection, trying again for a few seconds: on Wi-Fi a
+// device that sleeps, or that the router has just lost sight of, is "no
+// route to host" for a moment and then answers.
+func connect(ctx context.Context, addr string) (net.Conn, error) {
+	deadline := time.Now().Add(connectWindow)
+	for {
+		c, err := dial(ctx, "tcp", addr)
+		if err == nil {
+			return c, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ErrCanceled
+		}
+		if isFinal(err) || time.Now().Add(connectPause).After(deadline) {
+			return nil, &ConnectError{Addr: addr, Err: err}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ErrCanceled
+		case <-time.After(connectPause):
+		}
+	}
+}
+
+// isFinal: trying again would not help. The device is there but nothing
+// listens on the port, or its name does not exist.
+func isFinal(err error) bool {
+	var dns *net.DNSError
+	const wsaRefused = syscall.Errno(10061) // Windows' own code
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, wsaRefused) || errors.As(err, &dns)
+}
+
 // Send transfers the items to addr (host:port) using the NitroShare 0.3.x
 // protocol, without TLS. progress, if not nil, is called with the bytes sent
 // so far. Canceling ctx aborts the transfer and tells the receiver.
 func Send(ctx context.Context, addr, deviceName string, items []Item, total int64, progress func(done int64)) error {
-	d := net.Dialer{Timeout: 10 * time.Second}
-	c, err := d.DialContext(ctx, "tcp", addr)
+	c, err := connect(ctx, addr)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ErrCanceled
-		}
-		return fmt.Errorf("cannot connect to %s: %w", addr, err)
+		return err
 	}
 	defer c.Close()
 
