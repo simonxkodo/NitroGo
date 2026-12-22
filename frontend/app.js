@@ -90,6 +90,7 @@ $("update-btn").onclick = () => attempt(() => go.OpenUpdate());
 
 function renderAll() {
   renderPeers();
+  renderSweep();
   renderTransfers();
   if (pendingFiles) setPending(pendingFiles);
   if (offerShown && transfers.has(offerShown)) showOffer(transfers.get(offerShown));
@@ -199,8 +200,42 @@ function renderPeers() {
 }
 
 
+// "Search the network" shows up when, after ten seconds, no device of the
+// local network was found (those on Tailscale and those added by hand do not
+// count). It asks every address, so it is only done on request.
+const SWEEP_AFTER_MS = 10000;
+let sweeping = false;
+let sweepNote = "";
+let sweepKey = "";
+function renderSweep() {
+  const local = peers.some((p) => p.online && !p.tailscale);
+  if (local) sweepNote = "";
+  const show = sweeping || (!local && !filterText() && Date.now() - openedAt > SWEEP_AFTER_MS);
+  const key = JSON.stringify([show, sweeping, sweepNote, getLang()]);
+  if (key === sweepKey) return; // do not swallow a click
+  sweepKey = key;
+  $("sweep").classList.toggle("hidden", !show);
+  const b = $("sweep-btn");
+  b.disabled = sweeping;
+  b.title = t("sweep.title");
+  b.replaceChildren(...(sweeping ? [el("span", { class: "spinner" }), t("sweep.running")] : [t("sweep.button")]));
+  $("sweep-note").textContent = sweepNote ? t(sweepNote) : "";
+}
+$("sweep-btn").onclick = async () => {
+  if (sweeping) return;
+  sweeping = true;
+  sweepNote = "";
+  renderSweep();
+  // Android tells its networks only to the Java side (NitroGoNetwork).
+  const ok = await attempt(async () => { await go.SearchNetwork(window.nitrogoNetwork?.wifi() || ""); return true; });
+  sweeping = false;
+  if (ok) sweepNote = "sweep.none"; // cleared if a device is there
+  await refreshPeers();
+};
+
 async function refreshPeers() {
   peers = (await go.Peers()) || [];
+  renderSweep();
   if (peersKeyNow() !== peersKey) renderPeers();
 }
 
@@ -302,7 +337,7 @@ $("add-form").onsubmit = async (e) => {
   const ok = await attempt(async () => { await go.AddManualPeer(v); return true; });
   if (ok) { $("add-input").value = ""; refreshPeers(); }
 };
-$("add-input").addEventListener("input", renderPeers);
+$("add-input").addEventListener("input", () => { renderPeers(); renderSweep(); });
 $("add-input").addEventListener("keydown", (e) => {
   // Enter while the text matches devices only ends the search (and hides
   // the keyboard of a phone): it must not add "mac" as a new device. A
@@ -316,6 +351,7 @@ $("add-input").addEventListener("keydown", (e) => {
     e.stopPropagation(); // clear the filter, leave the rest as it is
     e.target.value = "";
     renderPeers();
+    renderSweep();
   }
 });
 

@@ -105,6 +105,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 }
 .empty b { color: var(--text); display: block; margin-bottom: 4px; }
 .peers > .empty { grid-column: 1 / -1; }
+.sweep { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 12px;
+  margin-top: 10px; font-size: 13px; color: var(--muted); }
+.sweep .btn { display: inline-flex; align-items: center; gap: 8px; }
 .searching-note { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px;
   font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
 .searching-note .spinner { width: 11px; height: 11px; }

@@ -39,6 +39,7 @@ type App struct {
 	mobile    bool   // running on a phone (Android, iOS)
 	savedIn   string // on phones: where received files go, for the user
 	receiving *nitro.Port
+	sweeping  bool                               // SearchNetwork is under way
 	resolved  map[string]net.IP                  // manual peers given by name -> last address found
 	pending   []string                           // files to send, waiting for the user to pick a device
 	update    string                             // a newer version found on GitHub, "" if none
@@ -168,6 +169,9 @@ func (a *App) start(ctx context.Context) {
 		a.mu.Lock()
 		a.disc = d
 		a.mu.Unlock()
+		if dir, err := nitro.DataDir(); err == nil {
+			d.Remember(filepath.Join(dir, "devices.json"))
+		}
 		go d.Announce(ctx)
 		go a.probeManualPeers(ctx)
 		if !a.mobile {
@@ -385,6 +389,38 @@ func (a *App) Peers() []PeerView {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return out
+}
+
+// SearchNetwork asks each address of the local network whether NitroGo is
+// there. It takes a few seconds and only runs when the user asks. On Android,
+// which does not let us list the networks, the interface passes the Wi-Fi's
+// (as "192.168.1.5/24"; "" when there is none).
+func (a *App) SearchNetwork(wifi string) error {
+	a.mu.Lock()
+	d, busy := a.disc, a.sweeping
+	a.sweeping = true
+	a.mu.Unlock()
+	if busy {
+		return nil
+	}
+	defer func() {
+		a.mu.Lock()
+		a.sweeping = false
+		a.mu.Unlock()
+	}()
+	var nets []*net.IPNet
+	if runtime.GOOS != "android" {
+		nets = nitro.SweepNets()
+	} else if ip, n, err := net.ParseCIDR(wifi); err == nil {
+		nets = append(nets, &net.IPNet{IP: ip, Mask: n.Mask})
+	}
+	if d == nil {
+		return errors.New(a.t("err.cannotSearch"))
+	}
+	if err := d.Sweep(context.Background(), nets); err != nil {
+		return errors.New(a.t("err.cannotSearch"))
+	}
+	return nil
 }
 
 func (a *App) AddManualPeer(addr string) error {

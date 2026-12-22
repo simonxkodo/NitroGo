@@ -72,6 +72,9 @@ Allegalo quando segnali un problema.
 
 - I dispositivi trovati compaiono da soli. Se non compaiono (firewall, router che isola il
   Wi-Fi) si possono aggiungere **con l'indirizzo IP o il nome**.
+- NitroGo ricorda i dispositivi visti negli ultimi 30 giorni e all'apertura li cerca
+  direttamente. Se sulla rete locale non ne trova nessuno, **Cerca nella rete** chiede una
+  volta a ogni indirizzo (solo su reti private con al massimo 254 indirizzi, mai su una VPN).
 - Con tanti dispositivi, scrivi nel campo sopra l'elenco per **filtrarlo** per nome o indirizzo.
 - Funziona anche su **Tailscale**: vedi sotto.
 - Per inviare, **trascina file o cartelle su un dispositivo** oppure usa "File…" / "Cartella…".
@@ -257,7 +260,7 @@ Aggiungi la lingua in `supportedLanguages` (`lang.go`), i testi in `messages.go`
 
 ## Rete
 
-- UDP **40816**: ricerca dei dispositivi (broadcast ogni 5 secondi)
+- UDP **40816**: ricerca dei dispositivi (broadcast ogni 5 secondi, e direttamente a quelli già visti)
 - TCP **40818**: trasferimento
 
 ## Protocollo (NitroShare 0.3.x)

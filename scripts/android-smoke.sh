@@ -104,17 +104,37 @@ done
 echo "Ten starts, no crash."
 screen_has "Ready to receive"
 
+# The search: 10.0.2.2 is this machine as the emulator sees it. Broadcast does
+# not reach it, so only the search can find the device answering there.
+python3 - <<'PY' &
+import json, socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("127.0.0.1", 40816))
+while True:
+    data, at = s.recvfrom(65536)
+    if json.loads(data).get("direct"):
+        s.sendto(json.dumps({"uuid": "{office}", "name": "Office PC", "operating_system": "windows",
+                             "port": "40818", "uses_tls": False}).encode(), at)
+PY
+office=$!
+screen_has "Search the network"
+tap "Search the network"
+screen_has "Office PC"
+shot 2-search
+kill "$office"
+echo "The search found the device."
+
 go build -o "$out/nitrogo" ./cmd/nitrogo
 "$adb" forward tcp:41818 tcp:40818
 head -c 3000000 /dev/urandom >"$out/sent.bin"
 "$out/nitrogo" send -to 127.0.0.1:41818 "$out/sent.bin" >"$out/send.log" 2>&1 &
 sender=$!
 screen_has "Incoming files"
-shot 2-offer
+shot 3-offer
 tap "Accept"
 wait "$sender" || { tail -n 1 "$out/send.log"; screen_has "Completed"; exit 1; }
 screen_has "Completed"
-shot 3-received
+shot 4-received
 got=$("$adb" shell "find /sdcard/Download/NitroGo /sdcard/Android/data/$app -name sent.bin 2>/dev/null; true" | tr -d '\r' | head -1)
 echo "Received as: $got"
 "$adb" pull "$got" "$out/got.bin" >/dev/null

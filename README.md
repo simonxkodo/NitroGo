@@ -72,6 +72,9 @@ Please attach it when reporting a problem.
 
 - Devices on the network appear by themselves. If they don't (because of a firewall, or a
   router that isolates Wi-Fi clients), you can add them **by IP address or name**.
+- NitroGo remembers the devices it has seen in the last 30 days and looks for them directly
+  when it opens. If none is found on the local network, **Search the network** asks every
+  address once (only on private networks with at most 254 addresses, never on a VPN).
 - With many devices, type in the field above the list to **filter** it by name or address.
 - It also works over **Tailscale**: see below.
 - To send, **drag files or folders onto a device**, or use "Files…" / "Folder…".
@@ -256,7 +259,7 @@ Add the language to `supportedLanguages` (`lang.go`), its texts to `messages.go`
 
 ## Network
 
-- UDP **40816**: device discovery (broadcast every 5 seconds)
+- UDP **40816**: device discovery (broadcast every 5 seconds, and directly to the devices already seen)
 - TCP **40818**: transfers
 
 ## Protocol (NitroShare 0.3.x)

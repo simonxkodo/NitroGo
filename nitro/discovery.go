@@ -109,6 +109,14 @@ type Discovery struct {
 	transferPort int
 	peers        map[string]Peer
 	lastDirect   map[string]time.Time // by IP: last ping sent straight to it
+
+	// Devices seen before (see known.go), by UUID; nil without Remember.
+	known      map[string]knownPeer
+	knownPath  string
+	knownDirty bool
+	knownSince time.Time // when we began looking for them
+	knownAsked time.Time
+	attached   func() []*net.IPNet
 }
 
 // NewDiscovery binds the broadcast port, shared with other programs (such as
@@ -116,7 +124,7 @@ type Discovery struct {
 // random port and records the error in ListenErr.
 func NewDiscovery(uuid, name string, transferPort, broadcastPort int) (*Discovery, error) {
 	d := &Discovery{uuid: uuid, name: name, transferPort: transferPort, broadcastPort: broadcastPort,
-		peers: map[string]Peer{}, lastDirect: map[string]time.Time{}}
+		peers: map[string]Peer{}, lastDirect: map[string]time.Time{}, attached: attachedNets}
 	conn, err := listenShared(broadcastPort)
 	if err != nil {
 		d.ListenErr = fmt.Errorf("cannot listen on UDP port %d: %w", broadcastPort, err)
@@ -174,6 +182,7 @@ func (d *Discovery) Pause() {
 func (d *Discovery) Resume() {
 	d.mu.Lock()
 	d.paused = false
+	d.knownSince = time.Now()
 	d.conn.Close()
 	conn, err := listenShared(d.broadcastPort)
 	if err == nil {
@@ -185,6 +194,7 @@ func (d *Discovery) Resume() {
 	d.mu.Unlock()
 	d.sendPing()
 	d.pingPeers()
+	d.pingKnown()
 }
 
 // write sends data to the discovery port of each address.
@@ -217,6 +227,8 @@ func (d *Discovery) Announce(ctx context.Context) {
 	for {
 		d.sendPing()
 		d.pingPeers()
+		d.pingKnown()
+		d.saveKnown()
 		select {
 		case <-ctx.Done():
 			return
@@ -333,6 +345,7 @@ func (d *Discovery) listen(conn *net.UDPConn) {
 				Addr: from.IP, Port: int(p.Port), UsesTLS: p.UsesTLS,
 				LastSeen: time.Now(),
 			}
+			d.note(p.UUID, from.IP)
 		}
 		// Answer a ping sent straight to us, unless we have just sent one
 		// to that address ourselves.
