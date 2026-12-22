@@ -63,7 +63,7 @@ func main() {
 		},
 		// Go's signal handlers crash the app on iOS.
 		DisableDefaultSignalHandler: runtime.GOOS == "ios",
-		OnShutdown:                  stop,
+		OnShutdown:                  func() { svc.goodbye(); stop() },
 	}
 	if !svc.mobile {
 		opts.Services = append(opts.Services, application.NewService(newNotifyService(svc)))

@@ -80,3 +80,20 @@ JSON
     if [ -n "$big" ]; then kill "$big" 2>/dev/null || true; wait "$big" 2>/dev/null || true; fi
   done
 done
+
+# While here: after a while in the background the app must receive again.
+ports() { lsof -nP -iTCP:40818 -sTCP:LISTEN -Fn | grep -c '^n' || true; }
+echo "Before: $(ports) listening"
+xcrun simctl launch "$udid" com.apple.mobilesafari
+sleep 15
+xcrun simctl launch "$udid" "$app"
+sleep 5
+echo "Back: $(ports) listening"
+if send -text "after the background"; then
+  echo "Received after the background."
+else
+  tail -n 2 "$out/send.log"
+  echo "::error::the app does not receive after the background"
+  exit 1
+fi
+xcrun simctl spawn "$udid" log show --last 1m --predicate 'process == "nitrogo"' 2>/dev/null | grep "receiving again" | tail -3 || true

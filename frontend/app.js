@@ -671,6 +671,7 @@ await attempt(() => go.SetSystemLanguage(navigator.language || ""));
 for (const tr of (await go.Transfers()) || []) transfers.set(tr.id, tr);
 await loadInfo();
 if (info.mobile) {
+  document.addEventListener("visibilitychange", () => go.SetVisible(!document.hidden).catch(() => {}));
   syncWindowColour();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncWindowColour);
 }

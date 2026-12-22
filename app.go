@@ -35,9 +35,10 @@ type App struct {
 	disc      *nitro.Discovery
 	port      int
 	warnings  []warning
-	onLang    func()                             // refreshes texts outside the window (tray menu)
-	mobile    bool                               // running on a phone (Android, iOS)
-	savedIn   string                             // on phones: where received files go, for the user
+	onLang    func() // refreshes texts outside the window (tray menu)
+	mobile    bool   // running on a phone (Android, iOS)
+	savedIn   string // on phones: where received files go, for the user
+	receiving *nitro.Port
 	resolved  map[string]net.IP                  // manual peers given by name -> last address found
 	pending   []string                           // files to send, waiting for the user to pick a device
 	update    string                             // a newer version found on GitHub, "" if none
@@ -202,11 +203,47 @@ func (a *App) start(ctx context.Context) {
 		copied := text != "" && a.receivedText(t.Peer, text)
 		a.notifyReceived(t.ID, t.Peer, got.Files, text, copied)
 	}
+	port := nitro.NewPort(ln)
+	a.mu.Lock()
+	a.receiving = port
+	a.mu.Unlock()
 	go func() {
 		<-ctx.Done()
-		ln.Close()
+		port.Close()
 	}()
-	go r.Serve(ln)
+	go port.Serve(r)
+}
+
+// goodbye tells the other devices that this one is going away.
+func (a *App) goodbye() {
+	a.mu.Lock()
+	d := a.disc
+	a.mu.Unlock()
+	if d != nil {
+		d.Pause()
+	}
+}
+
+// SetVisible is called by the interface on an iPhone when the app leaves the
+// screen and when it is back. iOS suspends it in between, and may close its
+// ports without telling: open them again.
+func (a *App) SetVisible(visible bool) {
+	if runtime.GOOS != "ios" {
+		return
+	}
+	if !visible {
+		a.goodbye()
+		return
+	}
+	a.mu.Lock()
+	d, port := a.disc, a.receiving
+	a.mu.Unlock()
+	if port != nil {
+		port.Reopen()
+	}
+	if d != nil {
+		d.Resume()
+	}
 }
 
 func (a *App) warn(key string, args ...any) {

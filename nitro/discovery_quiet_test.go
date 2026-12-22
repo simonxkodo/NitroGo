@@ -26,7 +26,7 @@ func TestQuietPeerIsAsked(t *testing.T) {
 	d := &Discovery{uuid: "{mac}", name: "Mac", transferPort: 40818, broadcastPort: port, conn: conn,
 		peers: map[string]Peer{}, lastDirect: map[string]time.Time{}}
 	defer d.Close()
-	go d.listen()
+	go d.listen(conn)
 
 	heard := func(ago time.Duration) {
 		d.mu.Lock()

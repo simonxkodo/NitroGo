@@ -42,6 +42,7 @@ type ping struct {
 	Port            flexInt `json:"port"`
 	UsesTLS         bool    `json:"uses_tls"`
 	Direct          bool    `json:"direct"`
+	Gone            bool    `json:"gone"`
 }
 
 type outgoingPing struct {
@@ -56,6 +57,9 @@ type outgoingPing struct {
 	// cannot reach (another subnet, a VPN such as Tailscale) see each
 	// other. Answers are not marked, so nobody answers an answer.
 	Direct bool `json:"direct,omitempty"`
+	// Gone says goodbye (a NitroGo extension too): the app is closing, or a
+	// phone is about to suspend it. NitroShare takes it as one more ping.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // replyInterval limits answers to direct pings, per sender.
@@ -94,12 +98,13 @@ func OSName() string {
 
 type Discovery struct {
 	broadcastPort int
-	conn          *net.UDPConn
 	// ListenErr is set when the broadcast port could not be bound: pings are
 	// still sent, but other devices are not seen.
 	ListenErr error
 
 	mu           sync.Mutex
+	conn         *net.UDPConn
+	paused       bool // said goodbye: send nothing until Resume
 	uuid, name   string
 	transferPort int
 	peers        map[string]Peer
@@ -122,7 +127,7 @@ func NewDiscovery(uuid, name string, transferPort, broadcastPort int) (*Discover
 		return d, nil
 	}
 	d.conn = conn
-	go d.listen()
+	go d.listen(conn)
 	return d, nil
 }
 
@@ -141,7 +146,62 @@ func listenShared(port int) (*net.UDPConn, error) {
 	return pc.(*net.UDPConn), nil
 }
 
-func (d *Discovery) Close() error { return d.conn.Close() }
+func (d *Discovery) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.conn.Close()
+}
+
+// Pause tells the other devices that this one is no longer reachable, and
+// stops the pings until Resume.
+func (d *Discovery) Pause() {
+	d.mu.Lock()
+	if d.paused {
+		d.mu.Unlock()
+		return
+	}
+	d.paused = true
+	to := broadcastAddrs()
+	for _, p := range d.peers {
+		to = append(to, p.Addr)
+	}
+	d.mu.Unlock()
+	d.write(d.pingData(false, true), to...)
+}
+
+// Resume undoes Pause. It also opens the port again: iOS may have closed it
+// while the app was suspended, which the app is not told.
+func (d *Discovery) Resume() {
+	d.mu.Lock()
+	d.paused = false
+	d.conn.Close()
+	conn, err := listenShared(d.broadcastPort)
+	if err == nil {
+		d.conn, d.ListenErr = conn, nil
+		go d.listen(conn)
+	} else if c, err2 := net.ListenUDP("udp4", &net.UDPAddr{}); err2 == nil {
+		d.conn, d.ListenErr = c, err // can still send
+	}
+	d.mu.Unlock()
+	d.sendPing()
+	d.pingPeers()
+}
+
+// write sends data to the discovery port of each address.
+func (d *Discovery) write(data []byte, to ...net.IP) {
+	d.mu.Lock()
+	conn := d.conn
+	d.mu.Unlock()
+	for _, ip := range to {
+		_, _ = conn.WriteToUDP(data, &net.UDPAddr{IP: ip, Port: d.broadcastPort})
+	}
+}
+
+func (d *Discovery) isPaused() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.paused
+}
 
 // SetName changes the name announced from the next ping on.
 func (d *Discovery) SetName(name string) {
@@ -165,7 +225,7 @@ func (d *Discovery) Announce(ctx context.Context) {
 	}
 }
 
-func (d *Discovery) pingData(direct bool) []byte {
+func (d *Discovery) pingData(direct, gone bool) []byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	data, _ := json.Marshal(outgoingPing{
@@ -174,14 +234,14 @@ func (d *Discovery) pingData(direct bool) []byte {
 		OperatingSystem: OSName(),
 		Port:            itoa(int64(d.transferPort)),
 		Direct:          direct,
+		Gone:            gone,
 	})
 	return data
 }
 
 func (d *Discovery) sendPing() {
-	data := d.pingData(false)
-	for _, b := range broadcastAddrs() {
-		_, _ = d.conn.WriteToUDP(data, &net.UDPAddr{IP: b, Port: d.broadcastPort})
+	if !d.isPaused() {
+		d.write(d.pingData(false, false), broadcastAddrs()...)
 	}
 }
 
@@ -215,10 +275,13 @@ func (d *Discovery) Probe(ip net.IP) {
 }
 
 func (d *Discovery) sendDirect(ip net.IP, expectAnswer bool) {
+	if d.isPaused() {
+		return
+	}
 	d.mu.Lock()
 	d.lastDirect[ip.String()] = time.Now()
 	d.mu.Unlock()
-	_, _ = d.conn.WriteToUDP(d.pingData(expectAnswer), &net.UDPAddr{IP: ip, Port: d.broadcastPort})
+	d.write(d.pingData(expectAnswer, false), ip)
 }
 
 // LastProbed reports when a ping was last sent straight to ip.
@@ -240,14 +303,15 @@ func (d *Discovery) Knows(ip net.IP) bool {
 	return false
 }
 
-func (d *Discovery) listen() {
+func (d *Discovery) listen(conn *net.UDPConn) {
 	buf := make([]byte, 64*1024)
 	for {
-		n, from, err := d.conn.ReadFromUDP(buf)
+		n, from, err := conn.ReadFromUDP(buf)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			time.Sleep(100 * time.Millisecond) // do not spin if it lasts
 			continue
 		}
 		var p ping
@@ -256,6 +320,13 @@ func (d *Discovery) listen() {
 		}
 		d.mu.Lock()
 		own := p.UUID == d.uuid
+		if p.Gone {
+			if !own {
+				delete(d.peers, p.UUID)
+			}
+			d.mu.Unlock()
+			continue
+		}
 		if !own {
 			d.peers[p.UUID] = Peer{
 				UUID: p.UUID, Name: p.Name, OS: p.OperatingSystem,

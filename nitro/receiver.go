@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -81,6 +83,62 @@ func (r *Receiver) Serve(ln net.Listener) error {
 			}
 		}()
 	}
+}
+
+// Port is a listening port that comes back: a phone may close it while the
+// app is suspended.
+type Port struct {
+	mu   sync.Mutex
+	ln   net.Listener
+	addr string
+	done bool
+}
+
+func NewPort(ln net.Listener) *Port {
+	return &Port{ln: ln, addr: fmt.Sprintf(":%d", ln.Addr().(*net.TCPAddr).Port)}
+}
+
+// Serve receives on the port until Close. If the port is lost it is opened
+// again, with the same number.
+func (p *Port) Serve(r *Receiver) {
+	for {
+		p.mu.Lock()
+		ln := p.ln
+		p.mu.Unlock()
+		err := r.Serve(ln)
+		ln.Close()
+		for {
+			p.mu.Lock()
+			if p.done {
+				p.mu.Unlock()
+				return
+			}
+			next, lerr := net.Listen("tcp", p.addr)
+			if lerr == nil {
+				p.ln = next
+			}
+			p.mu.Unlock()
+			if lerr == nil {
+				log.Printf("receiving again on %s (%v)", p.addr, err)
+				break
+			}
+			time.Sleep(time.Second)
+		}
+	}
+}
+
+// Reopen closes the port and opens it again. Transfers under way go on.
+func (p *Port) Reopen() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ln.Close()
+}
+
+func (p *Port) Close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.done = true
+	p.ln.Close()
 }
 
 type deadlineReader struct{ c net.Conn }
